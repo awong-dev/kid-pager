@@ -189,7 +189,7 @@ def allocate_seq() -> int:
 
     def _txn(transaction: Transaction) -> int:
         meta_snap = meta_ref.get(transaction=transaction)
-        seq = ((meta_snap.get("seqCounter") if meta_snap.exists else 0) or 0) + 1
+        seq = int((meta_snap.to_dict() or {}).get("seqCounter") or 0) + 1
         if meta_snap.exists:
             transaction.update(meta_ref, {"seqCounter": seq})
         else:
@@ -249,7 +249,7 @@ def create_message(
         if seq is not None:
             new_seq = seq
         else:
-            new_seq = ((meta_snap.get("seqCounter") if meta_snap.exists else 0) or 0) + 1
+            new_seq = int((meta_snap.to_dict() or {}).get("seqCounter") or 0) + 1
             if meta_snap.exists:
                 transaction.update(meta_ref, {"seqCounter": new_seq})
             else:

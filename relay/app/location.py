@@ -409,7 +409,7 @@ def _fulfil_loc_req_in_txn(
                 },
             )
 
-    seq = (plan.meta_snap.get("seqCounter") if plan.meta_snap.exists else 0) or 0
+    seq = int((plan.meta_snap.to_dict() or {}).get("seqCounter") or 0)
     for uid in plan.requester_uids:
         seq += 1
         key = messages_store.conv_key(owner_uid, uid)
@@ -606,7 +606,7 @@ class Location:
             # `familyIds` on every message write, computed before the transaction.
             family_ids = claim_family_ids
 
-            seq = ((meta_snap.get("seqCounter") if meta_snap.exists else 0) or 0) + 1
+            seq = int((meta_snap.to_dict() or {}).get("seqCounter") or 0) + 1
             if meta_snap.exists:
                 transaction.update(meta_ref, {"seqCounter": seq})
             else:

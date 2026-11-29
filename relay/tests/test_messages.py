@@ -7,6 +7,7 @@ import pytest
 
 from app.db.firestore import get_db
 from app.store import messages as messages_store
+from app.store import settings as settings_store
 from app.store import users as users_store
 
 
@@ -43,6 +44,19 @@ def test_create_message_same_wire_id_dedups_and_stamps_the_wire_id_doc():
     snap = get_db().collection("wireIds").document("w_dupe_bob").get()
     assert snap.exists
     assert snap.get("createdAt") is not None
+
+
+def test_create_message_when_meta_exists_without_a_counter():
+    meta = get_db().collection("settings").document("meta")
+    meta.delete()
+    settings_store.mark_ticked()
+    assert "seqCounter" not in (meta.get().to_dict() or {})
+
+    created = messages_store.create_message(
+        sender_uid="alice", recipient_uid="bob", kind="text", ts=1000, body="hi", wire_id="w_first"
+    )
+    assert created is not None
+    assert meta.get().to_dict()["seqCounter"] == 1
 
 
 @pytest.mark.parametrize(
