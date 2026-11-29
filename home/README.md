@@ -150,6 +150,54 @@ printed configuration sets it to the visitor's address.
 7. Open the address `setup.sh` printed,
    `https://PAGER_HOST:PAGER_WEB_PORT/kid-pager/`. Because there are no users
    yet, you get the first-run page. Create the first admin there.
+8. For pagers on a Soracom SIM, give the relay a Soracom key before you add
+   the first one: "Soracom SIMs" below.
+
+## Soracom SIMs
+
+A pager on a Soracom SIM reaches this server through Soracom Beam, and Beam
+only carries a SIM that is in a group pointing here. The admin page lists
+your SIMs and enrolls them into that group, once the relay has a key to your
+Soracom account. Do this before a pager first boots on the SIM.
+
+1. Soracom console, **Security → SAM (Soracom Access Management)**: create a
+   SAM user (for example `pager-home`). It needs no console login.
+2. Give it an inline permission policy limited to groups and subscribers:
+
+   ```json
+   {"statements": [{"effect": "allow", "api": [
+     "Group:listGroups", "Group:getGroup", "Group:createGroup", "Group:putConfigurationParameters",
+     "Subscriber:listSubscribers", "Subscriber:setGroup"
+   ]}]}
+   ```
+
+3. On that SAM user, **Generate auth key**. Copy the key id (`keyId-...`) and
+   the secret, which is shown once.
+4. Add both to `pager.env`, with a group name of your own:
+
+   ```sh
+   SORACOM_AUTH_KEY_ID=keyId-...
+   SORACOM_AUTH_KEY=secret-...
+   SORACOM_BEAM_GROUP=pager-home
+   ```
+
+   This makes `pager.env` secret: `chmod 600 pager.env`, and keep it out of
+   anything you share.
+5. Restart the relay: `docker compose up -d relay`.
+6. In the web app open **Admin → Devices**. Under **Soracom SIMs**, press
+   **Enroll** on each pager's SIM, or **Enroll all**.
+
+Enrolling creates the group when it does not exist and sets its Beam
+destination to this server, `mqtts://PAGER_HOST:PAGER_MQTT_PORT`, with the
+pager's own login passed through. It overwrites the Beam destination of an
+existing group with that name. The default name is `pager-beam`, so if
+another pager server uses the same Soracom account, choose a different
+`SORACOM_BEAM_GROUP` here or you cut that server's pagers off.
+
+Without the key the list says enrollment is not configured. You can then do
+the same by hand in the Soracom console: a group whose Beam MQTT entry point
+has that destination and passes the client's credentials through, and each
+SIM assigned to it.
 
 ## The nginx edge
 

@@ -82,8 +82,8 @@ export default function SoracomSimsSection() {
 
       {data && !data.configured ? (
         <Alert severity="info">
-          Soracom enrollment is not configured. Add the SAM auth key to Secret Manager and enable it (infra/README.md,
-          &quot;Soracom enrollment key&quot;).
+          Soracom enrollment is not configured. The server needs a Soracom SAM auth key: home/README.md, &quot;Soracom
+          SIMs&quot; on a home server; infra/README.md, &quot;Soracom enrollment key&quot; in the cloud.
         </Alert>
       ) : (
         <TableContainer sx={responsiveTableSx([2,3,5])}>
