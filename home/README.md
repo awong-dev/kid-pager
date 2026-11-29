@@ -70,6 +70,13 @@ in setup codes and move orders. `setup.sh` writes them to `home/.env`:
 **Choose them before you provision pagers**: a pager stores the pager port,
 and the web port is part of the address pagers download from.
 
+Forward both ports on every router between this machine and the internet. An
+ISP modem in front of your own router is a second router and needs the same
+two forwards. Test from outside, for example a phone on mobile data: many
+routers do not carry a connection from inside the house to their own outside
+address, or carry it only some of the time, so a test from your Wi-Fi can
+fail while the outside world gets through.
+
 With the EMQX override, its dashboard and API (port 18083) are published only
 on `127.0.0.1`. The dashboard user is `admin` and its password is
 `BROKER_ADMIN_PASSWORD` in `data/secrets.env`.
@@ -91,9 +98,16 @@ It must be from a public authority such as Let's Encrypt:
   must be in place first, and this machine must be able to reach its own
   outside name.
 
-  If it cannot (some routers do not let inside machines dial the outside
-  address), save the root certificate as `data/certs/public-ca.pem` and
-  restart the stack; the relay then uses that file.
+  If it cannot, or only some of the time (many routers do not let inside
+  machines dial the outside address reliably), setup codes fail with an
+  error. Save the root certificate as `data/certs/public-ca.pem` and restart
+  the stack; the relay then uses that file and never dials out. For a Let's
+  Encrypt certificate:
+
+  ```sh
+  sudo curl -fsS https://letsencrypt.org/certs/isrgrootx1.pem -o data/certs/public-ca.pem
+  docker compose up -d
+  ```
 
 If you later change certificate authority, pagers still hold the old root.
 A pager whose check fails twice goes on connecting without the check and
@@ -155,6 +169,14 @@ printed configuration sets it to the visitor's address.
      Do this before you add the first pager.
    - a cell-tower lookup key, so a pager with no GPS fix still shows on the
      map: "Cell-tower location" below.
+9. Add the people: **Family → People & contacts → Add person**. A new person
+   has no way to sign in yet. On their row press **Set password** to choose
+   one for them, or **Invite code** for a one-time code they redeem on the
+   sign-in page ("Have an invite code?") to set their own password or passkey.
+10. Add the first pager: enroll its SIM (step 8), then **Devices → Add
+    device**, choose the owner and note the setup code. On a new pager, type
+    the code on its first screen. On a pager that was on another server, open
+    its Device screen and choose **Set up again**.
 
 ## Soracom SIMs
 
