@@ -12,10 +12,13 @@ RUN apt-get update \
 RUN python -m venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
+# Dependencies only, from pyproject.toml alone: this layer is rebuilt when that file or the base
+# image changes, not when app/ does. hatchling is here so the final stage can install the app
+# without fetching a build backend.
 WORKDIR /build
 COPY pyproject.toml .
-COPY app/ app/
-RUN pip install --no-cache-dir .
+RUN python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > requirements.txt \
+    && pip install --no-cache-dir hatchling -r requirements.txt
 
 # WEB=none: an empty /out, so the final COPY below adds nothing.
 FROM python:3.12-slim AS web-none
@@ -40,7 +43,9 @@ WORKDIR /app
 COPY pyproject.toml .
 # The SQLite store builds its indexes from this file.
 COPY firestore.indexes.json .
-COPY app/ app/
 COPY --from=web-out /out/ /srv/
+COPY app/ app/
+# The app itself (and the `pager-admin` script); its dependencies are already in the venv.
+RUN pip install --no-cache-dir --no-deps --no-build-isolation .
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
