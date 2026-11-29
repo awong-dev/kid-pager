@@ -192,6 +192,9 @@ Check from a phone on mobile data, not your Wi-Fi, that pagers can reach you:
 It must show a certificate for $host from a public authority. The relay reads
 it from that same address to tell pagers which authority to trust, and gives
 out no setup code until it can.
+
+Before you add pagers, put the Soracom key and the cell-tower lookup key in
+pager.env: README.md, "Soracom SIMs" and "Cell-tower location".
 EOF
 }
 

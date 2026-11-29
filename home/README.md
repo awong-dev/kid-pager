@@ -150,8 +150,11 @@ printed configuration sets it to the visitor's address.
 7. Open the address `setup.sh` printed,
    `https://PAGER_HOST:PAGER_WEB_PORT/kid-pager/`. Because there are no users
    yet, you get the first-run page. Create the first admin there.
-8. For pagers on a Soracom SIM, give the relay a Soracom key before you add
-   the first one: "Soracom SIMs" below.
+8. Give the relay its two outside keys, both in `pager.env`:
+   - a Soracom key, so it can enroll each pager's SIM: "Soracom SIMs" below.
+     Do this before you add the first pager.
+   - a cell-tower lookup key, so a pager with no GPS fix still shows on the
+     map: "Cell-tower location" below.
 
 ## Soracom SIMs
 
@@ -198,6 +201,36 @@ Without the key the list says enrollment is not configured. You can then do
 the same by hand in the Soracom console: a group whose Beam MQTT entry point
 has that destination and passes the client's credentials through, and each
 SIM assigned to it.
+
+## Cell-tower location
+
+A pager that has no GPS fix reports only the cell tower it is on. The relay
+turns that into a map position by asking an outside database, which needs a
+key. Without one the location page shows "cell only, position unknown".
+
+With Google:
+
+1. Google Cloud Console, **APIs & Services → Library**: enable the
+   **Geolocation API**.
+2. **APIs & Services → Credentials → Create credentials → API key**.
+3. Restrict the key to the Geolocation API. You can also restrict it to your
+   home's public IP address if that address does not change.
+4. Add to `pager.env`:
+
+   ```sh
+   CELL_GEO_PROVIDER=google
+   CELL_GEO_API_KEY=...
+   ```
+
+   This makes `pager.env` secret: `chmod 600 pager.env`.
+5. Restart the relay: `docker compose up -d relay`.
+
+`CELL_GEO_PROVIDER=opencellid` with an OpenCelliD key works the same way.
+
+Google bills each lookup past a monthly free allowance; the relay keeps each
+tower's answer for 30 days, so a few pagers stay far below it. A lookup
+sends the tower's identity and signal strength to the provider, nothing
+about the pager or its owner.
 
 ## The nginx edge
 
