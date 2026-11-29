@@ -342,6 +342,25 @@ def test_invite_scope(client: TestClient):
     assert resp.status_code == 200
 
 
+def test_family_admin_sets_a_member_password(client: TestClient):
+    mom = _member("mom", role="admin")
+    boss = _member("boss", role="super")
+    outsider = _member("out", family_id="other")
+    kid = _member("kid")
+    body = {"password": PASSWORD}
+
+    resp = client.post(f"/api/family/people/{kid}/password", json=body, headers=_bearer(mom))
+    assert resp.status_code == 200, resp.text
+    assert client.post(f"/api/family/people/{kid}/password", json={"password": "short"}, headers=_bearer(mom)).status_code == 422
+    assert client.post(f"/api/family/people/{boss}/password", json=body, headers=_bearer(mom)).status_code == 403
+    assert client.post(f"/api/family/people/{outsider}/password", json=body, headers=_bearer(mom)).status_code == 404
+    assert client.post(f"/api/family/people/{mom}/password", json=body, headers=_bearer(kid)).status_code == 403
+
+    client.cookies.clear()
+    login = client.post("/api/auth/login", json={"username": "kid", "password": PASSWORD}, headers=CSRF)
+    assert login.status_code == 200
+
+
 def test_super_sets_password(client: TestClient):
     boss = _member("boss", role="super")
     kid = _member("kid")

@@ -313,6 +313,28 @@ def invite_member(uid: str, scope: FamilyScope) -> InviteResponse:
     return InviteResponse(code=code, expiresAt=expires)
 
 
+class SetPasswordRequest(BaseModel):
+    password: str = Field(min_length=8, max_length=256)
+
+
+@router.post("/people/{uid}/password", dependencies=[Depends(require_family_write_rate_limit)])
+def set_member_password(uid: str, req: SetPasswordRequest, scope: FamilyScope) -> dict[str, bool]:
+    """Set or replace a member's password (home only).
+
+    A family admin cannot set one for a `super`: it signs in as that account.
+    """
+    principal, family_id = scope
+    if auth_backend() != "home":
+        raise HTTPException(status_code=404, detail="not found")
+    user = users_store.get_user(uid)
+    if user is None or user.familyId != family_id or user.kind != "person":
+        raise HTTPException(status_code=404, detail="no such person in this family")
+    if user.role == "super" and principal.role != "super":
+        raise HTTPException(status_code=403, detail="only a super admin can set a super admin's password")
+    authn_home.set_password(uid, req.password)
+    return {"ok": True}
+
+
 class CreateAccountRequest(BaseModel):
     email: str
 

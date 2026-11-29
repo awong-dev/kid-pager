@@ -22,6 +22,7 @@ import { looksLikeEmail } from "@/lib/emailList";
 import { familyQuery } from "@/lib/family-context";
 import type { Role } from "@/lib/types";
 import { useFullScreenDialog } from "@/lib/useFullScreenDialog";
+import type { MemberRow } from "./useFamilyMembers";
 
 const detail = (err: unknown, fallback: string): string =>
   err instanceof ApiError ? String(err.detail ?? err.message) : fallback;
@@ -177,6 +178,48 @@ export function InviteDialog({ invite, onClose }: { invite: InviteCode; onClose:
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>Close</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+export function SetPasswordDialog({ member, onClose }: { member: MemberRow; onClose: (saved: boolean) => void }) {
+  const fullScreen = useFullScreenDialog();
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    setError(null);
+    try {
+      await api.post(`/family/people/${member.uid}/password${familyQuery()}`, { password });
+      onClose(true);
+    } catch (err) {
+      setError(detail(err, "Failed to set password"));
+    }
+  }
+
+  return (
+    <Dialog fullScreen={fullScreen} open onClose={() => onClose(false)} fullWidth maxWidth="xs">
+      <DialogTitle>Set password for {member.displayName}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ mt: 1 }}>
+          <TextField
+            autoFocus
+            type="password"
+            label="Password"
+            helperText="At least 8 characters. It replaces any password they have now."
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            fullWidth
+          />
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={() => onClose(false)}>Cancel</Button>
+        <Button onClick={() => void save()} disabled={password.length < 8}>
+          Set
+        </Button>
       </DialogActions>
     </Dialog>
   );

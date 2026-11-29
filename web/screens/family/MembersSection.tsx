@@ -29,9 +29,15 @@ import { useLive } from "@/lib/live";
 import { familyDevicesQuery } from "@/lib/live/queries";
 import { inboundLabel, outboundLabel } from "@/lib/policy";
 import type { DeviceDoc } from "@/lib/types";
-import { responsiveTableSx } from "@/lib/tableSx";
+import { fitTableSx } from "@/lib/tableSx";
 import { permissionsHref } from "./permissionsModel";
-import { AddPersonDialog, InviteDialog, type InviteCode, SignInEmailDialog } from "./MemberDialogs";
+import {
+  AddPersonDialog,
+  InviteDialog,
+  type InviteCode,
+  SetPasswordDialog,
+  SignInEmailDialog,
+} from "./MemberDialogs";
 import type { FamilyMembers, MemberRow } from "./useFamilyMembers";
 
 interface DeviceRow extends DeviceDoc {
@@ -48,6 +54,8 @@ export default function MembersSection({ members, loading, error: loadError }: F
   const [selected, setSelected] = useState<MemberRow | null>(null);
   const [signInFor, setSignInFor] = useState<MemberRow | null>(null);
   const [invite, setInvite] = useState<InviteCode | null>(null);
+  const [passwordFor, setPasswordFor] = useState<MemberRow | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   // A devices failure only drops the chips; the members table does not depend on it.
   const { docs: deviceDocs } = useLive<DeviceDoc>(familyId ? familyDevicesQuery(familyId) : null);
@@ -94,11 +102,16 @@ export default function MembersSection({ members, loading, error: loadError }: F
       }
     >
       {error && <Alert severity="error">{error}</Alert>}
+      {notice && (
+        <Alert severity="success" onClose={() => setNotice(null)}>
+          {notice}
+        </Alert>
+      )}
       {loadError && <Alert severity="error">Could not load your family members. Try reloading the page.</Alert>}
       {loading && !loadError && <Skeleton variant="rounded" height={96} />}
 
       {!loading && !loadError && (
-        <TableContainer sx={responsiveTableSx([4, 5, 6])}>
+        <TableContainer sx={fitTableSx([2, 4, 5, 6])}>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -171,9 +184,14 @@ export default function MembersSection({ members, loading, error: loadError }: F
                   {AUTH_BACKEND === "home" && (
                     <TableCell onClick={(e) => e.stopPropagation()}>
                       {m.kind !== "external" && (
-                        <Button size="small" onClick={() => void createInvite(m)}>
-                          Invite code
-                        </Button>
+                        <Stack sx={{ alignItems: "flex-start" }}>
+                          <Button size="small" onClick={() => setPasswordFor(m)}>
+                            Set password
+                          </Button>
+                          <Button size="small" onClick={() => void createInvite(m)}>
+                            Invite code
+                          </Button>
+                        </Stack>
                       )}
                     </TableCell>
                   )}
@@ -187,6 +205,17 @@ export default function MembersSection({ members, loading, error: loadError }: F
       {createOpen && <AddPersonDialog onClose={() => setCreateOpen(false)} />}
       {signInFor && <SignInEmailDialog member={signInFor} onClose={() => setSignInFor(null)} />}
       {invite && <InviteDialog invite={invite} onClose={() => setInvite(null)} />}
+      {passwordFor && (
+        <SetPasswordDialog
+          member={passwordFor}
+          onClose={(saved) => {
+            if (saved) {
+              setNotice(`Password set for ${passwordFor.displayName}`);
+            }
+            setPasswordFor(null);
+          }}
+        />
+      )}
       <MemberDrawer member={selected} onClose={() => setSelected(null)} />
     </SectionBlock>
   );

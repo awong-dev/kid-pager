@@ -29,7 +29,7 @@ import { useDirectory } from "@/lib/directory";
 import { fedRemoteHost, fedRemoteName, getFamilyFed, type FedLink, type FedRef } from "@/lib/federation";
 import { familyQuery, useFamily } from "@/lib/family-context";
 import type { FamilyDoc } from "@/lib/types";
-import { responsiveTableSx } from "@/lib/tableSx";
+import { fitTableSx } from "@/lib/tableSx";
 import { permissionsHref } from "./permissionsModel";
 import { AddContactDialog, DeleteContactDialog, RenameContactDialog } from "./ContactDialogs";
 import LinkedPeople from "./LinkedPeople";
@@ -177,7 +177,7 @@ export default function ContactsSection({
       {contacts === null && <Skeleton variant="rounded" height={96} />}
 
       {contacts !== null && (
-        <TableContainer sx={responsiveTableSx([3])}>
+        <TableContainer sx={fitTableSx([3])}>
           <Table size="small">
             <TableHead>
               <TableRow>
