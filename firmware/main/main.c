@@ -59,32 +59,40 @@ static const char *TAG = "school_pager";
 // `setup <code>`: re-joins argv[1..] with single spaces, since the setup code itself contains spaces.
 #define SETUP_CMD_LINE_MAX 128
 
-static int cmd_setup(int argc, char **argv)
+static bool setup_cmd_code(int argc, char **argv, char *code, size_t cap)
 {
     if (argc < 2) {
         printf("usage: setup <code>\n");
-        return 1;
+        return false;
     }
 
-    char code[SETUP_CMD_LINE_MAX];
     size_t len = 0;
     for (int i = 1; i < argc; i++) {
         if (i > 1) {
-            if (len + 1 >= sizeof(code)) {
+            if (len + 1 >= cap) {
                 printf("setup code too long\n");
-                return 1;
+                return false;
             }
             code[len++] = ' ';
         }
         size_t alen = strlen(argv[i]);
-        if (len + alen >= sizeof(code)) {
+        if (len + alen >= cap) {
             printf("setup code too long\n");
-            return 1;
+            return false;
         }
         memcpy(code + len, argv[i], alen);
         len += alen;
     }
     code[len] = '\0';
+    return true;
+}
+
+static int cmd_setup(int argc, char **argv)
+{
+    char code[SETUP_CMD_LINE_MAX];
+    if (!setup_cmd_code(argc, argv, code, sizeof(code))) {
+        return 1;
+    }
 
 // setup_run() restarts on success; false means it already logged the error.
     if (!setup_run(code)) {
@@ -93,6 +101,30 @@ static int cmd_setup(int argc, char **argv)
     }
     return 0; // unreachable
 }
+
+#ifdef PAGER_DEBUG_NO_LIGHT_SLEEP
+// `setup <code>` on a provisioned unit (debug build): the console's way into "Set up again" (scr_setup.c).
+static int cmd_setup_again(int argc, char **argv)
+{
+    char code[SETUP_CMD_LINE_MAX];
+    if (!setup_cmd_code(argc, argv, code, sizeof(code))) {
+        return 1;
+    }
+    setup_code_t sc;
+    if (!setup_parse_code(code, &sc)) {
+        printf("not a valid setup code\n");
+        return 1;
+    }
+    if (!setup_pending_save(code)) {
+        printf("could not save the code\n");
+        return 1;
+    }
+    printf("restarting to set up\n");
+    // Power effect: full ESP32 reset, then one bootstrap network session.
+    esp_restart();
+    return 0; // unreachable
+}
+#endif
 
 #ifdef PAGER_DEBUG_NO_LIGHT_SLEEP
 // Debug build only: `nettest <host> <port>` dials a plain TCP socket (no TLS).
@@ -1899,6 +1931,14 @@ static void start_normal_console(void)
 #endif
 
     esp_console_register_help_command();
+
+    const esp_console_cmd_t setup_again_cmd = {
+        .command = "setup",
+        .help = "setup <code> -- replace this pager's identity from a setup code (restarts)",
+        .hint = NULL,
+        .func = &cmd_setup_again,
+    };
+    ESP_ERROR_CHECK(esp_console_cmd_register(&setup_again_cmd));
 
     const esp_console_cmd_t nettest_cmd = {
         .command = "nettest",
