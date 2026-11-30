@@ -44,11 +44,11 @@ int main(void)
     CHECK(fuel_crate_milli_from_raw(1) == 208, "crate +1");
     CHECK(fuel_crate_milli_from_raw(-5) == -1040, "crate -5");
 
-    /* Charger: VBUS_DET high = plugged, STAT1 low = charging. */
-    CHECK(fuel_state_from_pins(0, 1) == FUEL_ON_BATTERY, "unplugged, stat1 high");
-    CHECK(fuel_state_from_pins(0, 0) == FUEL_ON_BATTERY, "unplugged, stat1 low");
-    CHECK(fuel_state_from_pins(1, 0) == FUEL_CHARGING, "plugged, stat1 low");
-    CHECK(fuel_state_from_pins(1, 1) == FUEL_CHARGED, "plugged, stat1 high");
+    /* Charger: STAT2 low = charging. */
+    CHECK(fuel_state_from_pins(false, 1) == FUEL_ON_BATTERY, "unplugged, stat2 high");
+    CHECK(fuel_state_from_pins(false, 0) == FUEL_ON_BATTERY, "unplugged, stat2 low");
+    CHECK(fuel_state_from_pins(true, 0) == FUEL_CHARGING, "plugged, stat2 low");
+    CHECK(fuel_state_from_pins(true, 1) == FUEL_CHARGED, "plugged, stat2 high");
     CHECK(strcmp(fuel_state_name(FUEL_CHARGING), "charging") == 0, "name charging");
     CHECK(strcmp(fuel_state_name(FUEL_CHARGED), "charged") == 0, "name charged");
     CHECK(strcmp(fuel_state_name(FUEL_ON_BATTERY), "battery") == 0, "name battery");

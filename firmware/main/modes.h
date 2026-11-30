@@ -48,7 +48,7 @@ bool modes_batt_mv_known(void);
 int modes_get_batt_pct(void);
 int modes_get_charge_state(void);
 /* Low-battery shutdown: modem held in reset, panel and rails off, deep sleep waking only on
- * VBUS_DET (IO15, ext1 ANY_HIGH). Restarts instead if USB is present. Does not return. */
+ * USB detect (IO15, ext1; level per board_usb_det_active_level()). Restarts instead if USB is present. Does not return. */
 void modes_power_off_lowbatt(void) __attribute__((noreturn));
 
 // Boot-time low-battery check (carrier only).

@@ -128,8 +128,9 @@ Walter header pin -> net, carrier v0.2 (from the PCB pads):
   (78.125 uV/LSB), SOC 0x04 (1/256 %/LSB), CRATE 0x16 (0.208 %/h, signed),
   VERSION 0x08 (0x001x), STATUS 0x1A, MODE 0x06 (quick-start bit 14).
 - `fuel_read(fuel_t *out)`: mV, percent (0-100, rounded), crate, ok flag.
-  Charging indicator: VBUS_DET IO15 high = plugged in; CHG_STAT1 IO38 low =
-  charging; STAT1 high with VBUS = charged/float. Three states:
+  Charging indicator: VBUS_DET IO15 high = plugged in (carrier-minimal: IO15
+  low, see firmware/README.md); CHG_STAT2 IO42 low = charging; STAT2 high with
+  USB = charged/float (BQ25185 datasheet table 6-2; STAT1 low = fault). Three states:
   `FUEL_ON_BATTERY`, `FUEL_CHARGING`, `FUEL_CHARGED`.
 - battstat.c on the carrier takes mV and percent from the gauge instead of
   the modem (AT+SQNVMON stays for the breadboard). /status keeps its

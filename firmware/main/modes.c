@@ -881,7 +881,7 @@ static void power_off_screen_paint(const char *title, const char *line2)
 }
 
 // Carrier low-battery shutdown: no publish or MQTT teardown; modem to MINIMUM, then held in reset.
-// Power effect: one full refresh (~2-4 s), <= 2 s modem wait, then deep sleep (~uA); IO15 high wakes.
+// Power effect: one full refresh (~2-4 s), <= 2 s modem wait, then deep sleep (~uA); USB on IO15 wakes.
 void modes_power_off_lowbatt(void)
 {
     ESP_LOGI(TAG, "shutdown: start");
@@ -904,16 +904,17 @@ void modes_power_off_lowbatt(void)
     rail_off();
     gpio_hold_en((gpio_num_t) PAGER_PIN_3V3_EN);
     // e. USB arrived during the draw: the ext1 level wake would fire at once anyway, restart cleanly
-    if (gpio_get_level((gpio_num_t) PAGER_PIN_VBUS_DET) == 1) {
+    if (board_usb_present()) {
         ESP_LOGI(TAG, "shutdown: USB present at the end, restarting instead of sleeping");
         net_modem_uart_unblock();
         esp_restart();
     }
-    // f. deep sleep, only VBUS_DET wakes it
-    ESP_LOGI(TAG, "shutdown: entering deep sleep, wake on IO%d high", PAGER_PIN_VBUS_DET);
+    // f. deep sleep, only USB detect wakes it
+    const bool usb_high = board_usb_det_active_level() == 1;
+    ESP_LOGI(TAG, "shutdown: entering deep sleep, wake on IO%d %s", PAGER_PIN_USB_DET, usb_high ? "high" : "low");
     esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
     esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_OFF);
-    esp_sleep_enable_ext1_wakeup(1ULL << PAGER_PIN_VBUS_DET, ESP_EXT1_WAKEUP_ANY_HIGH);
+    esp_sleep_enable_ext1_wakeup(1ULL << PAGER_PIN_USB_DET, usb_high ? ESP_EXT1_WAKEUP_ANY_HIGH : ESP_EXT1_WAKEUP_ANY_LOW);
     gpio_deep_sleep_hold_en();
     esp_deep_sleep_start();
     for (;;) {

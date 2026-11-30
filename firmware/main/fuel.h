@@ -22,10 +22,10 @@ typedef struct {
 void fuel_init(void);
 /* One gauge read (VCELL + SOC + CRATE, about 1 ms). */
 bool fuel_read(fuel_t *out);
-/* Charger state from IO15/IO38 (GPIO reads). */
+/* Charger state from IO15/IO42 (GPIO reads). */
 fuel_state_t fuel_state(void);
 /* Raw levels for the console. */
-void fuel_pins(int *vbus, int *stat1, int *stat2);
+void fuel_pins(int *usb_det, int *stat1, int *stat2);
 /* MAX17048 quick-start (MODE bit 14); console only. */
 bool fuel_quick_start(void);
 /* Raw register read for the console. */

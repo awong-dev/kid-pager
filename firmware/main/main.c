@@ -919,7 +919,7 @@ static void register_input_cmds(void)
     ESP_ERROR_CHECK(esp_console_cmd_register(&key_cmd));
 }
 
-// `board` -- which PCB variant this is (board.h). `board auto|breadboard|carrier` persists the
+// `board` -- which PCB variant this is (board.h). `board auto|breadboard|carrier|carrier-minimal` persists the
 // choice (NVS board/kind); reboot to apply. Power effect: none (one NVS write when setting).
 static int cmd_board(int argc, char **argv)
 {
@@ -929,8 +929,10 @@ static int cmd_board(int argc, char **argv)
             k = BOARD_BREADBOARD;
         } else if (strcmp(argv[1], "carrier") == 0) {
             k = BOARD_CARRIER_V02;
+        } else if (strcmp(argv[1], "carrier-minimal") == 0) {
+            k = BOARD_CARRIER_MINIMAL;
         } else if (strcmp(argv[1], "auto") != 0) {
-            printf("board [auto|breadboard|carrier]\n");
+            printf("board [auto|breadboard|carrier|carrier-minimal]\n");
             return 1;
         }
         printf("%s\n", board_set_kind(k) ? "saved; reboot to apply" : "save failed");
@@ -945,10 +947,10 @@ static int cmd_board(int argc, char **argv)
         printf("WHO_AM_I: read failed\n");
     }
     if (board_is_carrier()) {
-        int vbus, s1, s2;
-        board_read_charger_pins(&vbus, &s1, &s2);
-        printf("IO%d VBUS_DET=%d  IO%d CHG_STAT1=%d  IO%d CHG_STAT2=%d\n", PAGER_PIN_VBUS_DET, vbus,
-               PAGER_PIN_CHG_STAT1, s1, PAGER_PIN_CHG_STAT2, s2);
+        int det, s1, s2;
+        board_read_charger_pins(&det, &s1, &s2);
+        printf("IO%d USB_DET=%d (%s)  IO%d CHG_STAT1=%d  IO%d CHG_STAT2=%d\n", PAGER_PIN_USB_DET, det,
+               board_usb_present() ? "USB" : "no USB", PAGER_PIN_CHG_STAT1, s1, PAGER_PIN_CHG_STAT2, s2);
     }
     return 0;
 }
@@ -966,16 +968,16 @@ static int cmd_fuel(int argc, char **argv)
         return 0;
     }
     if (argc > 1 && strcmp(argv[1], "shutdown") == 0) {
-        int vbus, s1, s2;
-        fuel_pins(&vbus, &s1, &s2);
-        printf("fuel: running the low-battery Shutdown now (IO15=%d: %s)\n", vbus,
-               vbus ? "USB present, so it will restart after the screen draws" : "unplugged, deep sleep until USB is plugged in");
+        int det, s1, s2;
+        fuel_pins(&det, &s1, &s2);
+        printf("fuel: running the low-battery Shutdown now (IO15=%d: %s)\n", det,
+               board_usb_present() ? "USB present, so it will restart after the screen draws" : "unplugged, deep sleep until USB is plugged in");
         modes_power_off_lowbatt();
     }
     fuel_t f;
     bool ok = fuel_read(&f);
-    int vbus, s1, s2;
-    fuel_pins(&vbus, &s1, &s2);
+    int det, s1, s2;
+    fuel_pins(&det, &s1, &s2);
     if (ok) {
         printf("fuel: %d mV  %d%%  crate %c%d.%03d %%/h  state %s\n", f.mv, f.pct, f.crate_milli < 0 ? '-' : '+',
                (f.crate_milli < 0 ? -f.crate_milli : f.crate_milli) / 1000,
@@ -983,8 +985,8 @@ static int cmd_fuel(int argc, char **argv)
     } else {
         printf("fuel: gauge read failed\n");
     }
-    printf("IO%d VBUS_DET=%d  IO%d CHG_STAT1=%d  IO%d CHG_STAT2=%d\n", PAGER_PIN_VBUS_DET, vbus,
-           PAGER_PIN_CHG_STAT1, s1, PAGER_PIN_CHG_STAT2, s2);
+    printf("IO%d USB_DET=%d (%s)  IO%d CHG_STAT1=%d  IO%d CHG_STAT2=%d\n", PAGER_PIN_USB_DET, det,
+           board_usb_present() ? "USB" : "no USB", PAGER_PIN_CHG_STAT1, s1, PAGER_PIN_CHG_STAT2, s2);
     return ok ? 0 : 1;
 }
 #endif // PAGER_DEBUG_NO_LIGHT_SLEEP
@@ -993,7 +995,7 @@ static void register_carrier_cmd(void)
 {
     const esp_console_cmd_t board_cmd = {
         .command = "board",
-        .help = "board [auto|breadboard|carrier] -- show the PCB variant, or set it (reboot to apply)",
+        .help = "board [auto|breadboard|carrier|carrier-minimal] -- show the PCB variant, or set it (reboot to apply)",
         .hint = NULL,
         .func = &cmd_board,
     };

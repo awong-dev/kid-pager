@@ -46,17 +46,16 @@ bool fuel_read(fuel_t *out)
     return true;
 }
 
-void fuel_pins(int *vbus, int *stat1, int *stat2)
+void fuel_pins(int *usb_det, int *stat1, int *stat2)
 {
-    *vbus = gpio_get_level((gpio_num_t) PAGER_PIN_VBUS_DET);
+    *usb_det = gpio_get_level((gpio_num_t) PAGER_PIN_USB_DET);
     *stat1 = gpio_get_level((gpio_num_t) PAGER_PIN_CHG_STAT1);
     *stat2 = gpio_get_level((gpio_num_t) PAGER_PIN_CHG_STAT2);
 }
 
 fuel_state_t fuel_state(void)
 {
-    return fuel_state_from_pins(gpio_get_level((gpio_num_t) PAGER_PIN_VBUS_DET),
-                                gpio_get_level((gpio_num_t) PAGER_PIN_CHG_STAT1));
+    return fuel_state_from_pins(board_usb_present(), gpio_get_level((gpio_num_t) PAGER_PIN_CHG_STAT2));
 }
 
 bool fuel_quick_start(void)
@@ -75,9 +74,9 @@ void fuel_init(void)
     }
     // A Shutdown deep sleep woke on IO15 (ext1) leaves a reset-surviving pad HOLD that makes
     // gpio_get_level() read 1; release it before reading the pin.
-    rtc_gpio_hold_dis((gpio_num_t) PAGER_PIN_VBUS_DET);
-    rtc_gpio_deinit((gpio_num_t) PAGER_PIN_VBUS_DET);
-    const gpio_num_t pins[3] = {(gpio_num_t) PAGER_PIN_VBUS_DET, (gpio_num_t) PAGER_PIN_CHG_STAT1,
+    rtc_gpio_hold_dis((gpio_num_t) PAGER_PIN_USB_DET);
+    rtc_gpio_deinit((gpio_num_t) PAGER_PIN_USB_DET);
+    const gpio_num_t pins[3] = {(gpio_num_t) PAGER_PIN_USB_DET, (gpio_num_t) PAGER_PIN_CHG_STAT1,
                                 (gpio_num_t) PAGER_PIN_CHG_STAT2};
     for (int i = 0; i < 3; i++) {
         gpio_config_t g = {

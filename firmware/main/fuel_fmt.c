@@ -16,12 +16,12 @@ int fuel_pct_from_soc(uint16_t raw)
 
 int fuel_crate_milli_from_raw(int16_t raw) { return (int) raw * 208; }
 
-fuel_state_t fuel_state_from_pins(int vbus, int stat1)
+fuel_state_t fuel_state_from_pins(bool usb, int stat2)
 {
-    if (!vbus) {
+    if (!usb) {
         return FUEL_ON_BATTERY;
     }
-    return stat1 ? FUEL_CHARGED : FUEL_CHARGING;
+    return stat2 ? FUEL_CHARGED : FUEL_CHARGING;
 }
 
 const char *fuel_state_name(fuel_state_t s)

@@ -28,11 +28,11 @@ Pins that differ:
 |---|---|---|
 | IO12 | Friend ENA (display regulator) | FL_PWM (front light, high = on) |
 | IO38 | Friend SRAM CS, held high | CHG_STAT1 (BQ25185, open-drain input) |
-| IO42 | Friend MISO | CHG_STAT2 (input) |
+| IO42 | Friend MISO | CHG_STAT2 (input, low = charging) |
 | IO8 | free | EXT_LED (high = on) |
 | IO4 | free | FL_BTN (active-low) |
 | IO6 / IO7 | free | PIEZ_P / PIEZ_N |
-| IO15 | free | VBUS_DET (high = USB present) |
+| IO15 | free | USB detect: VBUS divider, high = USB present |
 | I2C | CardKB @0x5F (I2C_NUM_0), LIS3DH @0x18 (I2C_NUM_1) | adds DRV2605L @0x5A (I2C_NUM_0, gated), MAX17048 @0x36 (I2C_NUM_1); accel is a LIS2DW12 clone |
 | Console | USB-Serial/JTAG | UART0 IO43/IO44 via CP2102N (see Build) |
 
@@ -256,6 +256,18 @@ idf.py -B build-carrier -DSDKCONFIG=build-carrier/sdkconfig -DSDKCONFIG_DEFAULTS
 UART0 console is not applied.
 
 The board (breadboard vs carrier) is chosen at runtime, not by the image (`board` console command).
+
+### Carrier-minimal
+
+`hardware/carrier-minimal` (in the `pager` repo) drops the carrier's USB-C and UART bridge: the
+Walter's own USB port powers the board, charges the cell and carries the console, so it runs the
+default (USB Serial/JTAG console) image, not the `build-carrier` one. An LM66100 ideal diode feeds
+the battery into Walter VIN and blocks while USB holds that node at 5 V.
+
+Both carriers answer WHO_AM_I 0x11, so auto-detect reads IO44 with the internal pull-down on: v0.2
+has a 10 k pull-up there (UART0 RX), carrier-minimal leaves IO44 unconnected and must keep it so.
+`board carrier-minimal` / `board carrier` pins the kind. The only other pin that differs from v0.2
+is IO15: the LM66100 ST output (open-drain, 1 M pull-up to 3V3), **low** = USB present.
 
 Host unit tests (no ESP-IDF): `make -C firmware/host test`.
 

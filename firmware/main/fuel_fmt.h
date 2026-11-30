@@ -24,8 +24,8 @@ int fuel_pct_from_soc(uint16_t raw);
 /* CRATE register (signed, 0.208 %/h/LSB) -> thousandths of a percent per hour. */
 int fuel_crate_milli_from_raw(int16_t raw);
 
-/* VBUS_DET high = USB present; BQ25185 STAT1 low = charging, high with USB = charged. */
-fuel_state_t fuel_state_from_pins(int vbus, int stat1);
+/* BQ25185 STAT2 low = charging; high with USB present = charged (or a fault holding charge off). */
+fuel_state_t fuel_state_from_pins(bool usb, int stat2);
 const char *fuel_state_name(fuel_state_t s); /* "battery" / "charging" / "charged" */
 
 /* Battery icon segments 0..4 (pct > 75, 50, 25, 10 step down); charged -> 4; pct < 0 -> -1. */
