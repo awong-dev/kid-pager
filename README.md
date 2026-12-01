@@ -1,51 +1,234 @@
 # Low-powered Kid Pager
 
-## What is this and why does it exist?
-Using expensive smart watches with also expensive cellular plans just so kids
-can message their parents is ridiculous. The idea is to get something that
-can run for a few dollars a month, be rugged in a backpack, and not require
-constant changing.
+<p align="center">
+<img src="images/kid_pager_altoids.jpg" alt="Altoid tin kid pager exterior" height="230">
+<img src="images/kid_pager_altoids_prototypes_inside.jpg" alt="Altoid tin kid pager prototype interiors" height="230">
+</p>
 
-Enter the Kid Pager.
-
+## What is this?
 This project builds a simple, customizable, location enabled, pager-style
-device and accompanying Relay Server that can be fitted with an
-ultra-cheapo SIM card to provide a mobile communication and location
-system for coordinating with a child.
+device with an accompanying Relay Server that enables basic chat and location
+services so that parents can talk to their kids without dealing with the
+headache of smart watches.
 
-The Relay Server is designed to run on free-tier cloud services or on a
-home server.  The complexity of the server is a bit above running a
-Plex server.
+The internals are based off the "Walter" making it an real, internationally certified,
+cellphone.
 
-The hardware is designed to be buildable by DIY hobbyists who know how
-to do basic soldering.
+Being a text base system, it can be filled with an ultra-cheapo data-only
+SIM card meant for IoT devices (eg. ~$2/month Soracom Global Roaming card).
 
-Using the current bill of materials and the provided Relay Server, the
-current prototype fits inside an Altoids Tin and has the following basic
-features:
-   * $2-$3/month for a soracom global coverage sim that talks to custom
-     Chat server.
-   * 2 week battery life per charge for basic usage
-   * 2.9" e-ink screen so there NO blue light
+That can connect to a server side (the "Relay Server") that you run at
+home (think Plex server) or on a free-tier cloud service.  You "install"
+the Relay server progressive webapp onto your phone so it can send
+notifications and now you have a little self-contained messaging system.
+
+
+## Why does this exist?
+Cause using expensive smart watches with also expensive cellular plans just so kids
+can message their parents is ridiculous.
+
+I don't want to input things with touch or voice.
+I don't want to charge it every night.
+I don't want a scratchable screen on the outside.
+I don't want $6.50/month minimum just so I can say "on my way".
+I don't want to learn whatever parental control ecosystem is there.
+
+I just want something that can allow communication in need. Location
+is a bonus.
+
+
+## Why didn't you just buy a flip phone?
+Challenge? Also wanted to know if I could make it $2/month for younger
+kids going out with a bicycle...and I wanted a way to hack in bridge
+functionalities for SMS, Whatsapp, Google Chat, etc, for older kids.
+
+Can't do that with a flip phone and minimalist phones are still too
+powerful. A major feature of this thing is that the hardware is really
+limited :)
+
+## What are the basic features
+
+For the current Altoid Tin prototype it has:
+   * $2-$3/month for a Soracom global coverage sim that talks to a Relay Server that you run.
+   * 2 week battery life
+   * 2.9" e-ink screen. This means ZERO blue light
    * _sluggish_ UI response (think kindle) to increase threshold for usage
    * GPS/GNSS and cell-tower location
    * full QWERTY keyboard
-   * Temperature monitor cause everyone needs hour read of their kid's
+   * Temperature monitor cause everyone needs hourly charts of their kid's
      backpack temperature.
 
-Because it is text only, the data usage is tiny so the data-only Soracom
-sim never goes much above the base rate of $2.
+You can easily upgrade it supporing SMS by putting in a texting capable
+simcard though it will cost more than the Soracom.
 
-We've been using this our family for about 2 months now with the thing being
-beaten around inside a kid's backpack.
+You can also extend functionality to provide controlled access to things like
+WhatsApp or Google Chat using the hacky android bridge in this repository
+so that the device can drive an old Android Phone that leave sitting at
+home on wifi.
 
-## Basic functionality and how it works
+Or maybe vibe code your own bridge into an AI agent that runs a headless
+browser with your kid's credentials to chat. Sky's the limit here.
+
+## Can I make one?
+
+YES!  But...it's not for total novices.  You'll need basic soldering
+skills and enough technical knowledge to run an internet facing
+server.
+
+
+### The hardware build
+The hardware design is open source and has been optimized for use with
+JLCPCB.
+
+It is targeted at hobbyists who know basic soldering, are comfortable
+ordering parts of Digikey, and are willing to learn how to submit an
+order to JLCPCB to fabricate a PCB plus have their machinery solder
+all the components for you.  (While JLCPCB order is mostly just
+clicking on a website, it's still a good number of steps).
+
+If you do all that you will eventually get a bunch of parts including
+two PCBs sent to you from Hong Kong that looks like:
+
+<img src="images/v1_carrier_board_lego.jpg" alt="V1 Carrier Board + Panel board" height="300" />
+
+The larger board (carrier) fits on top of the Walter Module. The smaller
+board is an interface to an E-ink screen. Connecting it together, it looks
+like
+
+<img src="images/partially_assembled_carrier.jpg" alt="Partially assembled carrier board" width="50%" />
+
+In terms of soldering, there are 2 required things:
+
+  1. Solder all 28 pins of the Walter to the Carrier.
+  2. Splice 6 wires to the JST-SH connectors for the battery and the keyboard
+
+If you want to add a little piezo speaker or a haptic feedback coin, those require
+2 more splices each.
+
+Then it's just plugging things in and finding an enclosure you like. The
+prototype uses an altoids tin, but frankly it's less than idea because it
+the metal exterior requires a beefy and expensive external antena. If
+you had a plastic case, you could use the "flex antenas" instead. Then
+it's just a matter of stuffing everything in and holding it in place with
+tape or hot glue.
+
+Note that the largest thing on the device is the querty keyboard. It
+would be an easy change to swap in a T9 system and a smaller screen which
+would make the form factor closer to the old Nokia candybar phones.
+
+
+### The software stack (aka the Relay Server)
+You need 2 servers: an MQTT server that handles messages to and from the
+device, and then a web server that is both the chat application as well
+as the device administration service.
+
+You can run these locally or on something like Google Firebase.
+
+#### Home Server
+This is similar complexity to setting up a Plex server.
+
+You need
+  1. A domain name that points to your home server.
+  2. Port forwarding from your router to the home server
+  3. A machine to run the MQTT and Web servers on.
+
+For (1) most people will need a dynamic dns service such as the free
+https://desec.io/. Because the Relay Server's webapp wants to send
+you notification it MUST be hosted beyond a real domain name so that
+it can have a proper HTTPS connection. The Dynamic DNS service is an
+easy way to get such a domain name.
+
+For (3) docker configurations and a setup script is provided to make
+it easier.  It should essentially be 3 commands
+
+```bash
+git clone https://github.com/awong-dev/kid-pager.git
+cd kid-pager/home
+./setup.sh
+docker compose -f docker-compose.edge.yml up -d 
+```
+
+This will start up the MQTT Server, the Relay Server, and then front them
+both with a Traefik reverse proxy that provides https termination
+using LetsEncrypt.
+
+If you want to use your own reverse proxy setup, there is a
+bare docker-compose.yml for that.
+
+#### Running on the Cloud
+Running on the Cloud can be done using the free tiers of EMQX as well
+as Google Firebase.  This offloads all the security and availability
+concerns to the cloud provider but has more complexity in setup because
+the two servers have to be made aware of each other and given a shared
+secret for security.
+
+TODO: describe all the following steps
+  1. Use infra/boostrap with terraform to setup basic firebase project
+  2. Spin up Relay server in terraform using infra/env/prod. note down mqtt keys, etc.
+  3. Create Free account in [EQMX](https://www.emqx.com/en)
+  4. Create a EMQX broker deployment
+  5. Add a EMQX Data integration "Data Forward - HTTP Server" connector an give it the correct URL + keys.
+  6. Ensure relay has the right address of the EMQX server
+
+
+## How long did it take to build this?
+With heavy use of Claude Fable for firmware + web server, ~1 week from
+idea to fragile tangle-o-wires prototype connecting off-shelf parts from
+digikey backed by a free-tier serverless cloud deployment.
+
+Then about 2 more weeks to get it into an Altoid Tin that is held together
+by ~50 small solder joins, an E6000 and lots of electrical tape. (h/t to
+[shiggy730](https://github.com/shiggy730) for pointing me at the
+[Altoids Cyberdeck](https://hackaday.io/project/205598-altoids-tin-mini-cyberdeck)
+and to my kid + the SPS Data Nerds for cheerleading that design direction).
+
+Then about 3 more weeks to design and fab the first carrier PCB and ship
+it here from Hong Kong. Claude was very useful in finding parts -- especailly
+ones with chinese data sheets -- but the schematic and PCB layout were done
+by hand cause...wow...AI is not ready to do that yet.
+
+Then another couple of weeks tweaking the PCB designs (on revision #3
+that is about 30% cheaper) and reviewing docs + critical code for release.
+
+This is hacky vibe coded software with hobbyist-grade hardware.  But it's
+also been working for months in a kid's backpack so it's "good enough."
+
+What we have is something that can run for a few dollars a month, be
+rugged in a backpack, and go about 2 weeks on a single charge (obivously
+depends on what battery you pick).  Also, the server-side can run on
+a Raspberry Pi or free-tier serverless cloud offerings.
+
+## Privacy and Parental controls.
+The messaging security controls was modeled after a network firewall. Your
+Relay Server configures, per contact if
+
+  1. A pager can send message to contact
+  2. A pager can receive message from contact
+  3. Contact may view or request location of a pager
+
+For new and unknown contacts you can also set a policy to default allow or deny
+any of the above.
+
+For example, a sensible configuration might be:
+  1. Allow all send/receive from contacts in the Address Book (which is parent controlled)
+  2. Allow SMS to unknown contacts on SMS ONLY if initiated by the pager. For such contacts log and immedately notify the parent. This allows a kid to help a friend talk to the friend's parent.
+  3. Disallow delivery of all inbound SMS from unknown contacts but log them and forward to the parent. Prevents spam and also some protection against cyberbullying/harassment.
+
+The system can also be extended with filters.  You could imagine throwing in a
+small LLM model with text analysis to check for cyberbullying.
+
+
+## Design Details
 
 ### Kidpager Relay Server + Native Chat
-The system relies on a web-technology Relay Server for handling chat messages,
-keeping location data, doing device management, pushing firmware updates, etc.
+The central ssytem is called the Relay Server.
+
+It is a web-technology server for handling multi-party chats, sending notifications,
+holding location data, and providing basic device management (registering devices,
+pushing firmware, etc).
+
 The Relay Server is the centrol point of control with all messages passing
-through it so the parent can allow/deny/audit communications as makes
+through it so a parent can allow/deny/audit communications as makes
 sense for their family.
 
 It exports a web interface that can be used for sending/receiving chats
@@ -139,49 +322,6 @@ notifications, drive the UI via accessibility featuers, etc. It will likely
 have bugs as time goes on.
 
 
-## Hardware
-The provided design uses an Altoids tin cause it looked cool. It's actually
-not that great since it being metal which requires a much more expensive
-external antenna that might be broken.
-
-### Making it smaller.
-The full QWERTY keyboard largest problem with shrinking the size
-of the device.  After that, it's the antenna.  The battery can be
-shrunk to whatever you want with a tradeoff of time-between charges.
-(With a 2500 mAh battery, the system lasts about 2 weeks a charge)
-
-So the first thing to play with is using a T-9 input system, a plastic
-case so you can use a flex antenna on the inside of the case, and then
-a smaller screen. You could probaby get close to an old Nokia style
-candybar phone.
-
-This would also have the benefit of possibly shaving up to $20/device off
-the hardware cost as the external antennas are that much more expensive
-that the internal ones.
-
-
-## Privacy and Parental controls.
-
-### Who can contact your kid + see their location
-The Relay Server was designed with permission model close to a network firewall.
-
-For each contact you can decide if
-
-  1. Pager can send to contact
-  2. Pager can receive from contact
-  3. Contact may view or request location of Pager
-
-For new and unknown contacts you can also set a policy to default allow or deny
-any of the above.
-
-A sensible configuraiton, for example, could be:
-  1. Allow all send/receive from entries in a parent controlled Address Book
-  2. For unknown contacts on SMS, allow if pager initiates, but log and notify the parent. This allows a kid to help a friend talk to the friend's parent.
-  3. Disallow all inbound SMS to the pager number from an unknown contact, but log and notify parent. Prevents spam and also some protection against cyberbullying/harassment.
-
-Of you could lock it down so that no one can communicate at all without the parent creating an explicit allow list,
-
-
 ## FAQ
 
 ### What happens with pictures and videos?
@@ -217,7 +357,7 @@ MQTT is used instead a direct TCP connection because it allows the Pager moden
 to make heavy use of of eDRX power saving mode on LTE-M where it can sleep
 while still staying on the network.
 
-On a non-Soracomm sim, this connection is done with MQTTS using the provisioned
+On a non-Soracom sim, this connection is done with MQTTS using the provisioned
 certs. This ensures an encrypted transmission across the open internet back to
 the Relay Server, but incurs a fairly high TLS overhead for sending really short
 messages.
@@ -246,12 +386,12 @@ for an hour, energy isn't wasted on updating location.
 
 By nature of being on a cellular network, this is always some location
 data avaliable for free just by nature of talking to a cellular antenna.
-Within this part of Seattle, the precisions is frequently as good as
-GNSS while also working inside buildings (that have cell signal) and
-also being many times more power efficient.
+Within this part of Seattle, the precisions is frequently only a bit
+worse than GNSS while also working inside buildings (that have cell
+signal). Powering on the GNSS antenna also takes a lot more power.
 
-However, if wanted, a GNSS antenna can be fitted on the device so it
-can do a real GPS fix when there is line-of-sight to the sky.
+However, if one wants it, a GNSS antenna can be fitted on the device
+so it can do a real GPS fix when there is line-of-sight to the sky.
 
 
 ### Can location be requested?
@@ -275,13 +415,11 @@ an LLM that tries to do some sort of advanced cyberbullying detection...or
 even process a code-switched multi-lingual chat to always provide some
 sort of base translation.
 
-Honestly, the sky's the limit.
+You can pretty much do whatever you want.
 
 But, personally, I think the expected use case is meant for "r u here yet?"
 messages where the response is stuff like "almost. 5m."
 
-
-## Technical details
 
 ### Repository layout
 
@@ -298,28 +436,10 @@ messages where the response is stuff like "almost. 5m."
 | `tools/` | `pager_client.py` (simulated device and server driver), `e2e_v2.py` (end-to-end suite against the local stack), `send.py`, `provision.py`, `emqx_setup.py`. |
 | `.github/workflows/` | `ci.yml` runs the relay unit tests and the end-to-end suite on push. `deploy.yml` builds the relay image and applies Terraform on a push to `main`. |
 
-## Running your own server
+### Running a development stack replicating Firebase
 
-The whole service runs on one machine you own, such as a Raspberry Pi, a NAS or a mini PC, with
-Docker. You need a name that points at your home (a dynamic-DNS name is fine), a router that can
-forward ports to that machine, and a reverse proxy (nginx or traefik) that already serves https
-for that name.
-
-```bash
-cd home
-./setup.sh               # asks for your server's name, writes the configuration, prints what to add to your proxy
-docker compose up -d     # builds and starts the relay and the broker
-```
-
-`setup.sh` prints the nginx or traefik configuration, the ports to forward on your router and the
-address to open to create the first admin. [`home/README.md`](home/README.md) is the full runbook:
-ports, certificates, running without a proxy of your own, backups, automatic security updates and
-Soracom Beam.
-
-## Running a development stack
-
-This is for working on the code, not for real use. Run the local stack (broker, Firebase emulators
-and relay) and the end-to-end suite:
+This is for development of the cloud based system.  Unlike the homeserver
+config, this runs EMQX and Firebase emulators and the test suite.
 
 ```bash
 # Start the local stack (EMQX, Firebase emulators, relay)
@@ -345,3 +465,7 @@ Scenarios: `bootstrap`, `text_roundtrip`, `allowlist`, `republish`, `location_pe
 
 Unit tests and manual checklists are documented in `relay/README.md`, `web/README.md` and
 `firmware/README.md`.
+
+### Why is unicode so complicated?
+
+... this is an off topic question.  But the answer is: BECAUSE LANGAUGES ARE COMPLICATED.
