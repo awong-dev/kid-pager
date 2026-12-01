@@ -11,15 +11,15 @@ device with an accompanying Relay Server that enables basic chat and location
 services so that parents can talk to their kids without dealing with the
 headache of smart watches.
 
-The internals are based off the "Walter" making it an real, internationally certified,
+The internals are based off the "Walter" making it a real, internationally certified,
 cellphone.
 
-Being a text base system, it can be filled with an ultra-cheapo data-only
+Being a text-based system, it can be filled with an ultra-cheapo data-only
 SIM card meant for IoT devices (eg. ~$2/month Soracom Global Roaming card).
 
 That can connect to a server side (the "Relay Server") that you run at
 home (think Plex server) or on a free-tier cloud service.  You "install"
-the Relay server progressive webapp onto your phone so it can send
+the Relay Server progressive webapp onto your phone so it can send
 notifications and now you have a little self-contained messaging system.
 
 
@@ -46,24 +46,24 @@ Can't do that with a flip phone and minimalist phones are still too
 powerful. A major feature of this thing is that the hardware is really
 limited :)
 
-## What are the basic features
+## What are the basic features?
 
 For the current Altoid Tin prototype it has:
-   * $2-$3/month for a Soracom global coverage sim that talks to a Relay Server that you run.
+   * $2-$3/month for a Soracom global coverage SIM that talks to a Relay Server that you run.
    * 2 week battery life
    * 2.9" e-ink screen. This means ZERO blue light
-   * _sluggish_ UI response (think kindle) to increase threshold for usage
+   * _sluggish_ UI response (think Kindle) to increase threshold for usage
    * GPS/GNSS and cell-tower location
    * full QWERTY keyboard
    * Temperature monitor cause everyone needs hourly charts of their kid's
      backpack temperature.
 
-You can easily upgrade it supporing SMS by putting in a texting capable
-simcard though it will cost more than the Soracom.
+You can easily upgrade it to support SMS by putting in a texting capable
+SIM card though it will cost more than the Soracom.
 
 You can also extend functionality to provide controlled access to things like
 WhatsApp or Google Chat using the hacky android bridge in this repository
-so that the device can drive an old Android Phone that leave sitting at
+so that the device can drive an old Android Phone that you leave sitting at
 home on wifi.
 
 Or maybe vibe code your own bridge into an AI agent that runs a headless
@@ -81,13 +81,13 @@ The hardware design is open source and has been optimized for use with
 JLCPCB.
 
 It is targeted at hobbyists who know basic soldering, are comfortable
-ordering parts of Digikey, and are willing to learn how to submit an
+ordering parts off Digikey, and are willing to learn how to submit an
 order to JLCPCB to fabricate a PCB plus have their machinery solder
 all the components for you.  (While JLCPCB order is mostly just
 clicking on a website, it's still a good number of steps).
 
 If you do all that you will eventually get a bunch of parts including
-two PCBs sent to you from Hong Kong that looks like:
+two PCBs sent to you from Hong Kong that look like:
 
 <img src="images/v1_carrier_board_lego.jpg" alt="V1 Carrier Board + Panel board" height="300" />
 
@@ -106,13 +106,13 @@ If you want to add a little piezo speaker or a haptic feedback coin, those requi
 2 more splices each.
 
 Then it's just plugging things in and finding an enclosure you like. The
-prototype uses an altoids tin, but frankly it's less than idea because it
-the metal exterior requires a beefy and expensive external antena. If
-you had a plastic case, you could use the "flex antenas" instead. Then
+prototype uses an altoids tin, but frankly it's less than ideal because
+the metal exterior requires a beefy and expensive external antenna. If
+you had a plastic case, you could use the "flex antennas" instead. Then
 it's just a matter of stuffing everything in and holding it in place with
 tape or hot glue.
 
-Note that the largest thing on the device is the querty keyboard. It
+Note that the largest thing on the device is the QWERTY keyboard. It
 would be an easy change to swap in a T9 system and a smaller screen which
 would make the form factor closer to the old Nokia candybar phones.
 
@@ -134,12 +134,12 @@ You need
 
 For (1) most people will need a dynamic dns service such as the free
 https://desec.io/. Because the Relay Server's webapp wants to send
-you notification it MUST be hosted beyond a real domain name so that
+you notifications, it MUST be hosted behind a real domain name so that
 it can have a proper HTTPS connection. The Dynamic DNS service is an
 easy way to get such a domain name.
 
-For (3) docker configurations and a setup script is provided to make
-it easier.  It should essentially be 3 commands
+For (3) docker configurations and a setup script are provided to make
+it easier.  It should essentially be 4 commands
 
 ```bash
 git clone https://github.com/awong-dev/kid-pager.git
@@ -163,28 +163,28 @@ the two servers have to be made aware of each other and given a shared
 secret for security.
 
 TODO: describe all the following steps
-  1. Use infra/boostrap with terraform to setup basic firebase project
-  2. Spin up Relay server in terraform using infra/env/prod. note down mqtt keys, etc.
-  3. Create Free account in [EQMX](https://www.emqx.com/en)
-  4. Create a EMQX broker deployment
-  5. Add a EMQX Data integration "Data Forward - HTTP Server" connector an give it the correct URL + keys.
+  1. Use infra/bootstrap with terraform to setup basic firebase project
+  2. Spin up Relay server in terraform using infra/envs/prod. note down mqtt keys, etc.
+  3. Create Free account in [EMQX](https://www.emqx.com/en)
+  4. Create an EMQX broker deployment
+  5. Add an EMQX Data integration "Data Forward - HTTP Server" connector and give it the correct URL + keys.
   6. Ensure relay has the right address of the EMQX server
 
 
 ## How long did it take to build this?
 With heavy use of Claude Fable for firmware + web server, ~1 week from
 idea to fragile tangle-o-wires prototype connecting off-shelf parts from
-digikey backed by a free-tier serverless cloud deployment.
+Digikey backed by a free-tier serverless cloud deployment.
 
 Then about 2 more weeks to get it into an Altoid Tin that is held together
-by ~50 small solder joins, an E6000 and lots of electrical tape. (h/t to
+by ~50 small solder joints, E6000 and lots of electrical tape. (h/t to
 [shiggy730](https://github.com/shiggy730) for pointing me at the
 [Altoids Cyberdeck](https://hackaday.io/project/205598-altoids-tin-mini-cyberdeck)
 and to my kid + the SPS Data Nerds for cheerleading that design direction).
 
 Then about 3 more weeks to design and fab the first carrier PCB and ship
-it here from Hong Kong. Claude was very useful in finding parts -- especailly
-ones with chinese data sheets -- but the schematic and PCB layout were done
+it here from Hong Kong. Claude was very useful in finding parts -- especially
+ones with Chinese data sheets -- but the schematic and PCB layout were done
 by hand cause...wow...AI is not ready to do that yet.
 
 Then another couple of weeks tweaking the PCB designs (on revision #3
@@ -194,13 +194,13 @@ This is hacky vibe coded software with hobbyist-grade hardware.  But it's
 also been working for months in a kid's backpack so it's "good enough."
 
 What we have is something that can run for a few dollars a month, be
-rugged in a backpack, and go about 2 weeks on a single charge (obivously
+rugged in a backpack, and go about 2 weeks on a single charge (obviously
 depends on what battery you pick).  Also, the server-side can run on
 a Raspberry Pi or free-tier serverless cloud offerings.
 
-## Privacy and Parental controls.
-The messaging security controls was modeled after a network firewall. Your
-Relay Server configures, per contact if
+## Privacy and Parental controls
+The messaging security controls were modeled after a network firewall. Your
+Relay Server configures, per contact, if
 
   1. A pager can send message to contact
   2. A pager can receive message from contact
@@ -211,7 +211,7 @@ any of the above.
 
 For example, a sensible configuration might be:
   1. Allow all send/receive from contacts in the Address Book (which is parent controlled)
-  2. Allow SMS to unknown contacts on SMS ONLY if initiated by the pager. For such contacts log and immedately notify the parent. This allows a kid to help a friend talk to the friend's parent.
+  2. Allow SMS to unknown contacts on SMS ONLY if initiated by the pager. For such contacts log and immediately notify the parent. This allows a kid to help a friend talk to the friend's parent.
   3. Disallow delivery of all inbound SMS from unknown contacts but log them and forward to the parent. Prevents spam and also some protection against cyberbullying/harassment.
 
 The system can also be extended with filters.  You could imagine throwing in a
@@ -221,13 +221,13 @@ small LLM model with text analysis to check for cyberbullying.
 ## Design Details
 
 ### Kidpager Relay Server + Native Chat
-The central ssytem is called the Relay Server.
+The central system is called the Relay Server.
 
 It is a web-technology server for handling multi-party chats, sending notifications,
 holding location data, and providing basic device management (registering devices,
 pushing firmware, etc).
 
-The Relay Server is the centrol point of control with all messages passing
+The Relay Server is the central point of control with all messages passing
 through it so a parent can allow/deny/audit communications as makes
 sense for their family.
 
@@ -241,7 +241,7 @@ on to your phone so that you can receive push notifications for new messages
 from the native chat system.  This is actually not required for usage if
 SMS or bridges into other chat systems are used (see later sections).
 
-The Relay Server is is designed to run on the free tier of Google Firebase.
+The Relay Server is designed to run on the free tier of Google Firebase.
 There is also a docker version so you can have complete control of the data.
 
 ### Talking to other families (Federation)
@@ -256,7 +256,7 @@ the admin has access to multiple families worth of data, but one admin
 could host the setup for many people.
 
 In a federated approach, only the authorized chat messages that cross the
-boundries are forwarded but each family would have to run their own server.
+boundaries are forwarded but each family would have to run their own server.
 
 ### Extension #1: SMS
 As a child gains more independence, being able to send messages to
@@ -266,18 +266,18 @@ network.
 Also, in emergency situations, it is frustrating to have a cellular
 device, but not be able to reach someone even if you have their phone number.
 
-Enabling SMS can be done by replacing the data-only Soracom sim with one
+Enabling SMS can be done by replacing the data-only Soracom SIM with one
 that supports SMS as well.
 
-The SMS capabable SIM can be used two way:
-  1. Installed directly on the device in place of the Soracom Sim.
+The SMS capable SIM can be used two ways:
+  1. Installed directly on the device in place of the Soracom SIM.
   2. Installed in an android phone that you remote control (see Android Bridge section)
 
 For (1), the SIM will also need a small data plan. For (2), it can be
 an SMS only plan.
 
 In either configuration, because it is a child device, all SMS
-communication is controlled the Relay Server. Even in configuraiton
+communication is controlled by the Relay Server. Even in configuration
 #1, though the device technically receives the SMS directly, the firmware
 actually just passes it back up to the Relay Server so policies can be
 applied. Only if it is deemed okay is it passed back to the child. This way
@@ -305,20 +305,20 @@ or Google chat, it sends a message to the Relay Server which then
 directs the phone to forward it onwards. Incoming messages follow
 that path in reverse.
 
-Adding a new app can be done by direct Claude to vibe code an
+Adding a new app can be done by directing Claude to vibe code an
 interface.
 
-Note that bridge does NOT give the pager device access to an entire
+Note that the bridge does NOT give the pager device access to an entire
 chat app (eg all WhatsApp contacts). Rather it subscribes to individual
-conversations Relay Server. This is clunky but in a way better because
+conversations through the Relay Server. This is clunky but in a way better because
 you have more fine grained control.
 
 Why go through this complexity? Because ultimately, a custom closed
 Relay Server, even with SMS, is too restrictive for the modern
-communication envrionment.
+communication environment.
 
 However, any such bridge is fragile relying on hacks to watch
-notifications, drive the UI via accessibility featuers, etc. It will likely
+notifications, drive the UI via accessibility features, etc. It will likely
 have bugs as time goes on.
 
 
@@ -326,10 +326,10 @@ have bugs as time goes on.
 
 ### What happens with pictures and videos?
 
-This thing is text only. The chat server will send a note that an [image] pr [video] was sent but that's it.
+This thing is text only. The chat server will send a note that an [image] or [video] was sent but that's it.
 
 
-### What about other langauges?
+### What about other languages?
 The pager is built around unicode and is i18n ready! I even asked Claude to leave some hooks for an
 IME (which could also be used for T-9 and predictive typing).  The problem with languages is fonts
 and how much space to use in the font.  Currently, I have it doing a large chunk of Chinese and some
@@ -340,24 +340,24 @@ and can be updated from the web.
 ### How do you update the firmware?
 The Relay Server is able to push updates down for an Over The Air update (OTA) using the ESP32's OTA
 infrastructure.  This allows pushing fonts also.  Firmware pushes use delta encoding making them
-often around 50kb to 70kb in size which works prefectly fine in a 100Mb/month data plan.
+often around 50KB to 70KB in size which works perfectly fine in a 100MB/month data plan.
 
 
 ### How does the protocol work?
 
-In a nutshell, a provisioend Pager device maintains a connection to an MQTT
+In a nutshell, a provisioned Pager device maintains a connection to an MQTT
 broker which provides a bidirectional channel to and from the Relay Server's
-REST APIs. Provisining bind a pager to a broker and provides certs to
+REST APIs. Provisioning binds a pager to a broker and provides certs to
 authenticate, sign, and/or encrypt messages as needed.
 
-This channel is used to sent chat messages, location, and status updates. Data
-is encoded in signed CBOR blob.
+This channel is used to send chat messages, location, and status updates. Data
+is encoded in a signed CBOR blob.
 
-MQTT is used instead a direct TCP connection because it allows the Pager moden
-to make heavy use of of eDRX power saving mode on LTE-M where it can sleep
+MQTT is used instead of a direct TCP connection because it allows the Pager modem
+to make heavy use of eDRX power saving mode on LTE-M where it can sleep
 while still staying on the network.
 
-On a non-Soracom sim, this connection is done with MQTTS using the provisioned
+On a non-Soracom SIM, this connection is done with MQTTS using the provisioned
 certs. This ensures an encrypted transmission across the open internet back to
 the Relay Server, but incurs a fairly high TLS overhead for sending really short
 messages.
@@ -365,11 +365,11 @@ messages.
 With a Soracom SIM, Soracom Beam is used to avoid this. Instead of doing TLS
 ourselves, plain MQTT is used to the Soracom Beam server. For this first hop,
 we rely on the LTE layer to provide encryption which vastly reduces data usage
-from the Pager on the cell plan. Soracom's Beam's proxy then creates a MQTTS
+from the Pager on the cell plan. Soracom Beam's proxy then creates an MQTTS
 connection to our broker for transiting the open internet. Soracom's security
-model guarnatees a secure network between the LTE termination and their
-Beam endpoint so the threat model basically reduces to nation state that has
-broken into a teleco system. That point which seems a good trade for saving
+model guarantees a secure network between the LTE termination and their
+Beam endpoint so the threat model basically reduces to a nation state that has
+broken into a telco system. That seems a good trade for saving
 a lot of encryption handshake overhead (data usage + battery usage).
 
 The Relay Server itself is just standard web techs (https, etc).
@@ -377,16 +377,16 @@ The Relay Server itself is just standard web techs (https, etc).
 
 ### How does location tracking work?
 
-Location is derived from both cell-tower triangulation as well taking an
+Location is derived from both cell-tower triangulation as well as taking an
 optional GNSS (superset of GPS) "fix" on the current location and broadcast
 to the server.  The frequency of updates depends on whether the device is
 in motion.  The device has an accelerometer which, when activated, causes
 a faster location send. Otherwise, if it's just sitting in a backpack
 for an hour, energy isn't wasted on updating location.
 
-By nature of being on a cellular network, this is always some location
-data avaliable for free just by nature of talking to a cellular antenna.
-Within this part of Seattle, the precisions is frequently only a bit
+By nature of being on a cellular network, there is always some location
+data available for free just by nature of talking to a cellular antenna.
+Within this part of Seattle, the precision is frequently only a bit
 worse than GNSS while also working inside buildings (that have cell
 signal). Powering on the GNSS antenna also takes a lot more power.
 
@@ -402,11 +402,11 @@ location has been requested.
 
 ### Can I introduce filters on messages?
 
-This thing is fairly simple web app that was almost entirely built with Claude
+This thing is a fairly simple web app that was almost entirely built with Claude
 so by default there's no such functionality.
 
 But because it is so simple, if you wanted to modify it so that messages
-pass through some filter to do someething (eg, search for the word "applejack"
+pass through some filter to do something (eg, search for the word "applejack"
 so that you can send an emergency broadcast to the City Spies), it'd be
 very easy.
 
@@ -468,4 +468,4 @@ Unit tests and manual checklists are documented in `relay/README.md`, `web/READM
 
 ### Why is unicode so complicated?
 
-... this is an off topic question.  But the answer is: BECAUSE LANGAUGES ARE COMPLICATED.
+... this is an off topic question.  But the answer is: BECAUSE LANGUAGES ARE COMPLICATED.
