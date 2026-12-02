@@ -1,7 +1,7 @@
 # School Pager Firmware
 
 ESP-IDF 5.x project for the Walter device (ESP32-S3 + Sequans LTE-M modem). The firmware version
-string is `git describe`. `docs/PROTOCOL.md` is the wire protocol.
+string is `git describe` over the software tags (`vX.Y.Z`; hardware `hw-*` tags are ignored). `docs/PROTOCOL.md` is the wire protocol.
 
 ## Hardware
 

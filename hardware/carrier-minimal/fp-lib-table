@@ -1,0 +1,5 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "carrier-minimal") (type "KiCad") (uri "${KIPRJMOD}/carrier-minimal.pretty") (options "") (descr "carrier-minimal custom footprints"))
+	(lib (name "easyeda") (type "KiCad") (uri "${KIPRJMOD}/easyeda/easyeda.pretty") (options "") (descr "easyeda2kicad downloads"))
+)
