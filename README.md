@@ -117,12 +117,13 @@ The hardware design is open source and has been optimized for use with
 JLCPCB.
 
 The design is targeted at hobbyists who know basic soldering, are comfortable
-ordering parts off Digikey, and are willing to learn how to submit an
-order to JLCPCB to fabricate a PCB plus have their machinery solder
-all the components for you.  While JLCPCB order is mostly just
-clicking on a website, it's still a good number of steps. Also, you must
-build a minimal of 2 boards in JLCPCB so it's nice to pair up with
-a friend.
+ordering parts off Digikey ([part list here](hardware/PERIPHERALS-BOM.md)),
+and are willing to learn how to submit an order to JLCPCB to fabricate a
+PCB plus have their machinery solder all the components for you.
+
+The JLCPCB order is mostly just clicking on a website, it's still a good
+number of steps. Also, you must build a minimal of 2 boards in JLCPCB and
+there's a minimal shipping fee so it's nice to pair up with a friend.
 
 If you do all that you will eventually get a bunch of parts including
 two PCBs sent to you from Hong Kong that look like:
@@ -160,6 +161,31 @@ around $150 to $250 depending on which variant of the hardware PCB +
 antennas you elect.  Of that you'll be spending upwards of $50 in
 shipping and some ridiculous amount on tarrifs. Doing this in a batch
 significantly amortizes the shipping costs (though not the tarrifs).
+
+### Which Hardware files do I use?
+There are 3 hardware releases currently. These are the 2 latest and
+likely what folks want though I'm still waiting on shipment to do
+final testing:
+
+  1. [Carrier Minimal](https://github.com/awong-dev/kid-pager/releases/tag/hw-v1-minimal)
+  2. [Carrier V2](https://github.com/awong-dev/kid-pager/releases#release-hw-v2)
+
+Carrier Minimal is the cheapest and smallest. It's probably the right choice
+for most folks.
+
+Carrier V2 differents from the previous in that it adds a second USB-serial
+interface (you DO NOT want to plug in both USB ports at the same time) in
+a different orientation.  This was me just trying not to cut a second hole in
+the altoids tin. It was not the best idea and is more expensive cause you
+need more circuitry.
+
+Lastly there is Carrier V1 which was my first attempt and has been fully built
+plus tested.
+
+  3. [Carrier V1](https://github.com/awong-dev/kid-pager/releases/tag/hw-v1)
+
+My suggestion is to go with Carrier Minimal unless you have a big reason to
+do otherwise.
 
 ## How long did it take to build this?
 With heavy use of Claude Fable for firmware + web server, ~1 week from
