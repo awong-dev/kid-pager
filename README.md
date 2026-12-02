@@ -71,20 +71,58 @@ browser with your kid's credentials to chat. Sky's the limit here.
 
 ## Can I make one?
 
-YES!  But...it's not for total novices.  You'll need basic soldering
-skills and enough technical knowledge to run an internet facing
-server.
+YES!  But...you'll need basic soldering skills and enough technical knowledge
+to run an internet facing server.
+
+### The software stack (aka the Relay Server)
+You need 2 servers: an MQTT server that handles messages to and from the
+device, and then a web server that is both the chat application as well
+as the device administration service.
+
+You can run these locally or on something like Google Firebase. The Home
+Server is the easiest.
+
+#### Home Server
+This is similar complexity to setting up a Plex server.
+
+You need
+  1. A domain name that points to your home server.
+  2. A machine to run the MQTT and Web servers on.
+  3. Port forwarding from your router to the home server
+
+The domain name is *required* as it https (encryption) to your server.
+Luckily, it's easy and free to use something lke [deSEC](https://desec.io/)
+for Dynamic DNS.
+
+Running the two servers can be accomplished using the docker compose
+configurations in this repository.  It should essentially be 4 commands:
+
+```bash
+git clone https://github.com/awong-dev/kid-pager.git
+cd kid-pager/home
+./setup.sh
+docker compose -f docker-compose.edge.yml up -d 
+```
+
+This will start up the MQTT Server, the Relay Server, and then front them
+both with a Traefik reverse proxy that provides https termination
+using LetsEncrypt.
+
+For port forwarding, use the information printed out by `setup.sh` to
+forward the two ports to your server on your internet router.
 
 
 ### The hardware build
 The hardware design is open source and has been optimized for use with
 JLCPCB.
 
-It is targeted at hobbyists who know basic soldering, are comfortable
+The design is targeted at hobbyists who know basic soldering, are comfortable
 ordering parts off Digikey, and are willing to learn how to submit an
 order to JLCPCB to fabricate a PCB plus have their machinery solder
-all the components for you.  (While JLCPCB order is mostly just
-clicking on a website, it's still a good number of steps).
+all the components for you.  While JLCPCB order is mostly just
+clicking on a website, it's still a good number of steps. Also, you must
+build a minimal of 2 boards in JLCPCB so it's nice to pair up with
+a friend.
 
 If you do all that you will eventually get a bunch of parts including
 two PCBs sent to you from Hong Kong that look like:
@@ -116,60 +154,12 @@ Note that the largest thing on the device is the QWERTY keyboard. It
 would be an easy change to swap in a T9 system and a smaller screen which
 would make the form factor closer to the old Nokia candybar phones.
 
-
-### The software stack (aka the Relay Server)
-You need 2 servers: an MQTT server that handles messages to and from the
-device, and then a web server that is both the chat application as well
-as the device administration service.
-
-You can run these locally or on something like Google Firebase.
-
-#### Home Server
-This is similar complexity to setting up a Plex server.
-
-You need
-  1. A domain name that points to your home server.
-  2. Port forwarding from your router to the home server
-  3. A machine to run the MQTT and Web servers on.
-
-For (1) most people will need a dynamic dns service such as the free
-https://desec.io/. Because the Relay Server's webapp wants to send
-you notifications, it MUST be hosted behind a real domain name so that
-it can have a proper HTTPS connection. The Dynamic DNS service is an
-easy way to get such a domain name.
-
-For (3) docker configurations and a setup script are provided to make
-it easier.  It should essentially be 4 commands
-
-```bash
-git clone https://github.com/awong-dev/kid-pager.git
-cd kid-pager/home
-./setup.sh
-docker compose -f docker-compose.edge.yml up -d 
-```
-
-This will start up the MQTT Server, the Relay Server, and then front them
-both with a Traefik reverse proxy that provides https termination
-using LetsEncrypt.
-
-If you want to use your own reverse proxy setup, there is a
-bare docker-compose.yml for that.
-
-#### Running on the Cloud
-Running on the Cloud can be done using the free tiers of EMQX as well
-as Google Firebase.  This offloads all the security and availability
-concerns to the cloud provider but has more complexity in setup because
-the two servers have to be made aware of each other and given a shared
-secret for security.
-
-TODO: describe all the following steps
-  1. Use infra/bootstrap with terraform to setup basic firebase project
-  2. Spin up Relay server in terraform using infra/envs/prod. note down mqtt keys, etc.
-  3. Create Free account in [EMQX](https://www.emqx.com/en)
-  4. Create an EMQX broker deployment
-  5. Add an EMQX Data integration "Data Forward - HTTP Server" connector and give it the correct URL + keys.
-  6. Ensure relay has the right address of the EMQX server
-
+Also note that it's not super cheap especially as shipping costs dominate
+for small volumes.  Parts + Shipping + Tarrifs for just one is probably
+around $150 to $250 depending on which variant of the hardware PCB + 
+antennas you elect.  Of that you'll be spending upwards of $50 in
+shipping and some ridiculous amount on tarrifs. Doing this in a batch
+significantly amortizes the shipping costs (though not the tarrifs).
 
 ## How long did it take to build this?
 With heavy use of Claude Fable for firmware + web server, ~1 week from
@@ -216,7 +206,6 @@ For example, a sensible configuration might be:
 
 The system can also be extended with filters.  You could imagine throwing in a
 small LLM model with text analysis to check for cyberbullying.
-
 
 ## Design Details
 
@@ -326,7 +315,8 @@ have bugs as time goes on.
 
 ### What happens with pictures and videos?
 
-This thing is text only. The chat server will send a note that an [image] or [video] was sent but that's it.
+This thing is intentinoally text only. The chat server will send a note
+that an [image] or [video] was sent but that's it.
 
 
 ### What about other languages?
@@ -400,6 +390,15 @@ Yup. The Relay Server can send a signal down to tell the firmware that
 location has been requested.
 
 
+### Does the kid get to control or know if you've read location/messages?
+
+Cuerrently no, but  this can be controlled in the server. The default in
+an upcoming change will be to notify the child if the parent has viewed
+or requested their location, or viewed a messages.  You could also
+make it so the parent requests permission to view. All of this notification
+is "honor system" by the system admin but it feels nice.
+
+
 ### Can I introduce filters on messages?
 
 This thing is a fairly simple web app that was almost entirely built with Claude
@@ -465,6 +464,22 @@ Scenarios: `bootstrap`, `text_roundtrip`, `allowlist`, `republish`, `location_pe
 
 Unit tests and manual checklists are documented in `relay/README.md`, `web/README.md` and
 `firmware/README.md`.
+
+### Can I run this on the cloud w/o a home server?
+Running on the Cloud can be done using the free tiers of EMQX as well
+as Google Firebase.  This offloads all the security and availability
+concerns to the cloud provider but has more complexity in setup because
+the two servers have to be made aware of each other and given a shared
+secret for security.
+
+TODO: describe all the following steps
+  1. Use infra/bootstrap with terraform to setup basic firebase project
+  2. Spin up Relay server in terraform using infra/envs/prod. note down mqtt keys, etc.
+  3. Create Free account in [EMQX](https://www.emqx.com/en)
+  4. Create an EMQX broker deployment
+  5. Add an EMQX Data integration "Data Forward - HTTP Server" connector and give it the correct URL + keys.
+  6. Ensure relay has the right address of the EMQX server
+
 
 ### Why is unicode so complicated?
 
