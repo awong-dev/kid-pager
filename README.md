@@ -91,7 +91,7 @@ You need
   3. Port forwarding from your router to the home server
 
 The domain name is *required* as it https (encryption) to your server.
-Luckily, it's easy and free to use something lke [deSEC](https://desec.io/)
+Luckily, it's easy and free to use something like [dynv6](https://dynv6.com/)
 for Dynamic DNS.
 
 Running the two servers can be accomplished using the docker compose
