@@ -1,0 +1,39 @@
+# The stack's own Traefik in front of the app servers: it terminates TLS for the web app and the
+# pager port, and with TLS_MODE=letsencrypt (what setup.sh writes) gets and renews the certificate.
+#   docker compose -f docker-compose.yml -f docker-compose.with-tls-termination.yml up -d
+# setup.sh puts both files in COMPOSE_FILE in home/.env, so a plain `docker compose up -d` does this.
+# TLS_MODE in pager.env is letsencrypt, external or selfsigned. PAGER_WEB_PORT and PAGER_MQTT_PORT
+# (443 and 8883 unset) are published here as well as advertised; PAGER_HTTPS_BIND and
+# PAGER_MQTTS_BIND change only where this machine listens.
+# With the EMQX override, set PAGER_MQTT_UPSTREAM=emqx:1883.
+
+services:
+  # 443 -> relay, 8883 -> broker, 80 -> redirect + Let's Encrypt's HTTP check, inside the container;
+  # the published ports are below. Routes are in traefik/dynamic.yml, the rest in traefik/start.sh.
+  # `v3` follows Traefik's current major version, so update.sh picks up its security fixes.
+  traefik:
+    image: traefik:v3
+    entrypoint: ["/bin/sh", "/etc/traefik/start.sh"]
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      relay:
+        condition: service_started
+    env_file: ["${PAGER_ENV_FILE:-pager.env}"]
+    environment:
+      MQTT_UPSTREAM: ${PAGER_MQTT_UPSTREAM:-mosquitto:1883}
+      PAGER_WEB_PORT: ${PAGER_WEB_PORT:-443}
+    ports:
+      # Port 80 is for the redirect to https and, when PAGER_WEB_PORT is not 443, Let's Encrypt's
+      # HTTP check, which needs PAGER_HTTP_BIND=80. Unset, it is on a throwaway loopback port.
+      - "${PAGER_HTTP_BIND:-127.0.0.1:}:80"
+      - "${PAGER_HTTPS_BIND:-${PAGER_WEB_PORT:-443}}:443"
+      - "${PAGER_MQTTS_BIND:-${PAGER_MQTT_PORT:-8883}}:8883"
+    volumes:
+      - ./traefik:/etc/traefik:ro
+      - ${PAGER_DATA_DIR:-./data}/certs/web:/data/certs/web:ro
+      # TLS_MODE=external: a directory holding fullchain.pem and privkey.pem that something else renews.
+      - ${PAGER_CERT_DIR:-${PAGER_DATA_DIR:-./data}/certs/external}:/data/certs/external:ro
+      # TLS_MODE=letsencrypt: the account key and the certificate (acme.json).
+      - ${PAGER_DATA_DIR:-./data}/certs/acme:/data/certs/acme
+    restart: unless-stopped

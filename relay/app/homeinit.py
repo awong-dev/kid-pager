@@ -1,5 +1,5 @@
 """`python -m app.homeinit`: the home stack's idempotent one-shot `init`; creates missing secrets,
-CA and certificates, `mosquitto/dynamic-security.json` and `relay.env` under `data/`."""
+the CA, `mosquitto/dynamic-security.json` and `relay.env` under `data/`."""
 
 from __future__ import annotations
 
@@ -24,15 +24,12 @@ from app.config import valid_base_path
 
 VAPID_PRIVATE, VAPID_PUBLIC = "WEBPUSH_VAPID_PRIVATE_KEY", "WEBPUSH_VAPID_PUBLIC_KEY"
 SECRET_KEYS = ("BROKER_ADMIN_PASSWORD", "WEBHOOK_KEY", "BROKER_API_KEY", "BROKER_API_SECRET")
-# proxy: no edge in this stack; your own reverse proxy terminates TLS for the web app and the pager
-# port with its public certificate. The others are the modes of the nginx edge
-# (home/docker-compose.edge.yml), where the pager port has the stack's own CA.
-TLS_MODES = ("proxy", "selfsigned", "letsencrypt", "external")
-# The edge modes whose web certificate a public CA signed: these have the extra Soracom Beam
-# listener. Under `proxy` the pager port itself has a public certificate and Beam uses it.
-PUBLIC_TLS_MODES = ("letsencrypt", "external")
-DEFAULT_WEB_PORT, DEFAULT_MQTT_PORT, DEFAULT_BEAM_PORT = 443, 8883, 8884
-# `proxy`: a root to pin instead of the one the relay reads from the pager port.
+# proxy: your own reverse proxy terminates TLS for the web app and the pager port. The others are
+# the modes of the stack's Traefik (home/docker-compose.with-tls-termination.yml), which serves one
+# certificate on both: Let's Encrypt's, one something else renews, or one from the stack's own CA.
+TLS_MODES = ("proxy", "letsencrypt", "external", "selfsigned")
+DEFAULT_WEB_PORT, DEFAULT_MQTT_PORT = 443, 8883
+# A public certificate: a root to pin instead of the one the relay reads from the pager port.
 PINNED_PUBLIC_CA = Path("certs") / "public-ca.pem"
 TEN_YEARS = timedelta(days=3650)
 WEB_CERT_DAYS = timedelta(days=825)
@@ -199,16 +196,6 @@ def issue_server_cert(
     return cert, key
 
 
-def ensure_mqtt_cert(mqtt_dir: Path, ca_cert, ca_key, host: str) -> None:
-    crt, key_path = mqtt_dir / "server.crt", mqtt_dir / "server.key"
-    if crt.exists() and key_path.exists():
-        return
-    cert, key = issue_server_cert(ca_cert, ca_key, host, TEN_YEARS)
-    _write(key_path, _key_pem(key), 0o600)
-    _write(crt, _cert_pem(cert), 0o644)
-    print(f"homeinit: {crt}: generated for {host}")
-
-
 def ensure_web_cert(web_dir: Path, ca_cert, ca_key, host: str, *, now: datetime | None = None) -> None:
     chain, key_path = web_dir / "fullchain.pem", web_dir / "privkey.pem"
     now = now or datetime.now(UTC)
@@ -321,12 +308,12 @@ def write_relay_env(
     ca_file: Path | None = None,
 ) -> None:
     """The ports are the ones the outside world dials (the router's side of a forward). `beam_port`
-    is `None` when there is no Beam listener. `ca_file` is the CA a pager pins; `None` has the
-    relay read it from the certificate the pager port serves."""
+    is `None` when Soracom Beam cannot reach the pager port. `ca_file` is the CA a pager pins;
+    `None` has the relay read it from the certificate the pager port serves."""
     ca_lines = (
         f"BROKER_CA_PEM_FILE={ca_file}\n"
         if ca_file is not None
-        else "# The root of the certificate the reverse proxy serves on the pager port.\nBROKER_CA_RESOLVE=1\n"
+        else "# The root of the public certificate served on the pager port.\nBROKER_CA_RESOLVE=1\n"
     )
     _write(
         path,
@@ -336,7 +323,7 @@ def write_relay_env(
         f"BROKER_HOST={host}\n"
         f"BROKER_PORT={mqtt_port}\n"
         f"{ca_lines}"
-        "# Empty: no Soracom Beam listener.\n"
+        "# Empty: the pager port's certificate is not one Soracom Beam trusts.\n"
         f"BEAM_PORT={beam_port or ''}\n"
         f"SORACOM_BEAM_DESTINATION=mqtts://{host}:{beam_port or mqtt_port}\n"
         "# The relay's MQTT login is the dynsec admin client (BROKER_MODE=mqtt);\n"
@@ -361,7 +348,7 @@ DEFAULT_BASE_PATH = "/kid-pager"
 
 def normalize_base_path(raw: str) -> str:
     """`PAGER_PATH` as `""` (`/`: served at the root) or `/a/b`; empty means the default. No dots,
-    because nginx uses it in a regex."""
+    because Traefik uses it in a regex."""
     value = raw.strip() or DEFAULT_BASE_PATH
     value = value.removesuffix("/")
     if not valid_base_path(value):
@@ -380,33 +367,32 @@ def run(
     *,
     web_port: int | None = None,
     mqtt_port: int | None = None,
-    beam_port: int | None = None,
 ) -> None:
-    """A port left `None` takes the mode's default."""
+    """A port left `None` takes its default."""
     if not host:
         raise InitError("PAGER_HOST is not set; put it in pager.env (home/README.md)")
     if tls_mode not in TLS_MODES:
         raise InitError(f"TLS_MODE must be one of {TLS_MODES}, not {tls_mode!r}")
     base_path = normalize_base_path(base_path)
-    # certs/external is nginx's mount point for TLS_MODE=external and must exist in every mode.
-    for sub in ("relay", "mosquitto", "certbot/www", "certs/external"):
+    # Traefik's mount points, which must exist in every mode.
+    for sub in ("relay", "mosquitto", "certs/web", "certs/external", "certs/acme"):
         (data / sub).mkdir(parents=True, exist_ok=True)
     values = ensure_secrets(data / "secrets.env")
     ca_cert, ca_key = ensure_ca(data / "certs" / "ca")
-    ensure_mqtt_cert(data / "certs" / "mqtt", ca_cert, ca_key, host)
     if tls_mode == "selfsigned":
         ensure_web_cert(data / "certs" / "web", ca_cert, ca_key, host)
     ensure_emqx(data / "emqx", values)
     ensure_dynsec(data / "mosquitto", values)
     web_port = web_port or DEFAULT_WEB_PORT
     mqtt_port = mqtt_port or DEFAULT_MQTT_PORT
-    if tls_mode == "proxy":
-        beam: int | None = mqtt_port
+    if tls_mode == "selfsigned":
+        beam: int | None = None
+        ca_file: Path | None = data / "certs" / "ca" / "ca.crt"
+    else:
+        # A public certificate, which Soracom Beam trusts as it is.
+        beam = mqtt_port
         pinned = data / PINNED_PUBLIC_CA
         ca_file = pinned if pinned.exists() else None
-    else:
-        beam = (beam_port or DEFAULT_BEAM_PORT) if tls_mode in PUBLIC_TLS_MODES else None
-        ca_file = data / "certs" / "ca" / "ca.crt"
     write_relay_env(
         data / "relay.env",
         data,
@@ -436,7 +422,6 @@ def main(argv: list[str] | None = None) -> int:
             os.environ.get("PAGER_PATH") or "",
             web_port=parse_port("PAGER_WEB_PORT", os.environ.get("PAGER_WEB_PORT", "")),
             mqtt_port=parse_port("PAGER_MQTT_PORT", os.environ.get("PAGER_MQTT_PORT", "")),
-            beam_port=parse_port("PAGER_BEAM_PORT", os.environ.get("PAGER_BEAM_PORT", "")),
         )
     except InitError as exc:
         print(f"homeinit: {exc}", file=sys.stderr)

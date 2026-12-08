@@ -614,8 +614,12 @@ Where the implementation differs from, or adds to, the sections above:
   which the relay reads from the pager port (`BROKER_CA_RESOLVE`, `app/ca_resolve.py`), and Soracom
   Beam uses the same port. The relay removes `PAGER_PATH` from requests itself
   (`app/base_path.py`), so a proxy forwards them unchanged, and refuses `/internal/` under the
-  prefix. `home/setup.sh` prints the nginx or traefik configuration. nginx and certbot as described in §2.1 are the overlay
-  `home/docker-compose.edge.yml`.
+  prefix. `home/setup.sh --own-proxy` prints the nginx or traefik configuration.
+- **The TLS edge is Traefik, not nginx and certbot (§2.1).** It is the overlay
+  `home/docker-compose.with-tls-termination.yml`, which `home/setup.sh` selects by default with
+  `TLS_MODE=letsencrypt`. Traefik gets and renews the certificate itself and serves the one
+  certificate on the web port and the pager port: there is no private-CA pager port beside a
+  public web certificate, and no separate Beam listener. `selfsigned` and `external` remain.
 - **Shim writes (§3.1).** `WriteBatch` and `Transaction` subclass google's own classes and apply
   the `Write` protobufs google's `DocumentExtractor` produces, so sentinels, update masks and
   client-side validation are google's code, not a port.

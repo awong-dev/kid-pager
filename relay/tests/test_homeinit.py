@@ -39,16 +39,11 @@ def test_first_run_creates_the_layout(tmp_path: Path):
     assert ca.extensions.get_extension_for_class(x509.BasicConstraints).value.ca
     assert ca.not_valid_after_utc - ca.not_valid_before_utc > timedelta(days=3649)
 
-    mqtt = _cert(tmp_path / "certs/mqtt/server.crt")
-    assert mqtt.issuer == ca.subject
-    mqtt.verify_directly_issued_by(ca)
-    san = mqtt.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
-    assert san.get_values_for_type(x509.DNSName) == ["pager.example.org"]
-    assert mqtt.not_valid_after_utc - mqtt.not_valid_before_utc > timedelta(days=3649)
-
     chain = x509.load_pem_x509_certificates((tmp_path / "certs/web/fullchain.pem").read_bytes())
     assert len(chain) == 2 and chain[1] == ca
     chain[0].verify_directly_issued_by(ca)
+    san = chain[0].extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert san.get_values_for_type(x509.DNSName) == ["pager.example.org"]
     assert chain[0].not_valid_after_utc - chain[0].not_valid_before_utc <= timedelta(days=826)
 
     keys = (tmp_path / "emqx/bootstrap_api_keys.txt").read_text().strip()
@@ -102,15 +97,15 @@ def test_a_missing_secret_is_appended_and_existing_values_kept(tmp_path: Path):
     assert all(values[k] for k in homeinit.SECRET_KEYS)
 
 
-def test_letsencrypt_leaves_the_web_certificate_to_certbot(tmp_path: Path):
+def test_letsencrypt_leaves_the_certificate_to_traefik(tmp_path: Path):
     _run(tmp_path, mode="letsencrypt")
-    assert not (tmp_path / "certs/web").exists()
-    assert (tmp_path / "certs/mqtt/server.crt").exists()
+    assert not any((tmp_path / "certs/web").iterdir())
+    assert (tmp_path / "certs/acme").is_dir()
 
 
 def test_an_ip_host_gets_an_ip_san(tmp_path: Path):
     _run(tmp_path, host="203.0.113.7")
-    san = _cert(tmp_path / "certs/mqtt/server.crt").extensions.get_extension_for_class(
+    san = _cert(tmp_path / "certs/web/fullchain.pem").extensions.get_extension_for_class(
         x509.SubjectAlternativeName
     ).value
     assert [str(ip) for ip in san.get_values_for_type(x509.IPAddress)] == ["203.0.113.7"]
@@ -207,20 +202,21 @@ def test_main_reads_pager_path_from_the_environment(tmp_path: Path, monkeypatch:
 
 def test_public_ports_reach_the_relay_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     homeinit.run(
-        tmp_path, "home.example.org", "external", "/kid-pager", web_port=24492, mqtt_port=23093, beam_port=30265
+        tmp_path, "home.example.org", "external", "/kid-pager", web_port=24492, mqtt_port=23093
     )
     env = homeinit._read_env(tmp_path / "relay.env")
     assert env["PUBLIC_BASE_URL"] == "https://home.example.org:24492/kid-pager"
     assert env["BROKER_PORT"] == "23093"
-    assert env["BEAM_PORT"] == "30265"
-    assert env["SORACOM_BEAM_DESTINATION"] == "mqtts://home.example.org:30265"
-    # external: the web certificate is someone else's, and its mount point exists for nginx
-    assert not (tmp_path / "certs/web").exists()
+    # A public certificate: Soracom Beam uses the pager port.
+    assert env["BEAM_PORT"] == "23093"
+    assert env["SORACOM_BEAM_DESTINATION"] == "mqtts://home.example.org:23093"
+    # external: the certificate is someone else's, and its mount point exists for Traefik
+    assert not any((tmp_path / "certs/web").iterdir())
     assert (tmp_path / "certs/external").is_dir()
     for key, value in env.items():
         monkeypatch.setenv(key, value)
     settings = Settings.from_env()
-    assert (settings.broker_host, settings.broker_port, settings.beam_port) == ("home.example.org", 23093, 30265)
+    assert (settings.broker_host, settings.broker_port, settings.beam_port) == ("home.example.org", 23093, 23093)
     assert settings.base_path == "/kid-pager"
 
 
@@ -251,25 +247,25 @@ def test_main_reads_the_ports_from_the_environment(tmp_path: Path, monkeypatch: 
     monkeypatch.setenv("TLS_MODE", "letsencrypt")
     monkeypatch.setenv("PAGER_WEB_PORT", "24492")
     monkeypatch.setenv("PAGER_MQTT_PORT", "23093")
-    monkeypatch.setenv("PAGER_BEAM_PORT", "30265")
     assert homeinit.main(["--data", str(tmp_path)]) == 0
     env = homeinit._read_env(tmp_path / "relay.env")
     assert (env["PUBLIC_BASE_URL"], env["BROKER_PORT"], env["BEAM_PORT"]) == (
-        "https://home.example.org:24492/kid-pager", "23093", "30265",
+        "https://home.example.org:24492/kid-pager", "23093", "23093",
     )
 
 
-def test_proxy_mode_pins_the_proxys_public_root_and_shares_the_port_with_beam(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("mode", ["proxy", "letsencrypt", "external"])
+def test_a_public_certificate_pins_its_root_and_shares_the_port_with_beam(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str
 ):
-    homeinit.run(tmp_path, "home.example.org", "proxy", "", web_port=24492, mqtt_port=23093, beam_port=30265)
+    homeinit.run(tmp_path, "home.example.org", mode, "", web_port=24492, mqtt_port=23093)
     env = homeinit._read_env(tmp_path / "relay.env")
     assert (env["PUBLIC_BASE_URL"], env["BROKER_PORT"], env["BEAM_PORT"]) == (
         "https://home.example.org:24492/kid-pager", "23093", "23093",
     )
     assert env["SORACOM_BEAM_DESTINATION"] == "mqtts://home.example.org:23093"
     assert env["BROKER_CA_RESOLVE"] == "1" and "BROKER_CA_PEM_FILE" not in env
-    assert not (tmp_path / "certs/web").exists()
+    assert not any((tmp_path / "certs/web").iterdir())
     monkeypatch.delenv("BROKER_CA_PEM", raising=False)
     monkeypatch.delenv("BROKER_CA_PEM_FILE", raising=False)
     for key, value in env.items():
@@ -278,7 +274,7 @@ def test_proxy_mode_pins_the_proxys_public_root_and_shares_the_port_with_beam(
     assert settings.broker_ca_resolve and settings.broker_ca_pem is None
 
 
-def test_proxy_mode_uses_a_root_dropped_into_the_data_directory(tmp_path: Path):
+def test_a_public_mode_uses_a_root_dropped_into_the_data_directory(tmp_path: Path):
     homeinit.run(tmp_path, "home.example.org", "proxy", "")
     pinned = tmp_path / homeinit.PINNED_PUBLIC_CA
     pinned.write_bytes((tmp_path / "certs/ca/ca.crt").read_bytes())

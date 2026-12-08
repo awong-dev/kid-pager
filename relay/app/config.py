@@ -106,8 +106,8 @@ class Settings:
     # PEM of this relay's own TLS root for link invites (`FED_CA_PEM` / `FED_CA_PEM_FILE`); with
     # `TLS_MODE=selfsigned` it defaults to `BROKER_CA_PEM`. Unset: invites carry no `ca`.
     fed_ca_pem: str | None = None
-    # The TCP port of the extra TLS listener a Soracom Beam pager reaches (`BEAM_PORT`; the home stack
-    # sets it only when its web certificate is a public one). `None`: no Beam listener.
+    # The TCP port a Soracom Beam pager reaches (`BEAM_PORT`; the home stack sets it to the pager
+    # port, and only when its certificate is a public one). `None`: Beam cannot connect.
     beam_port: int | None = None
 
     @property

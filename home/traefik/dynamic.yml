@@ -1,0 +1,117 @@
+# Routes of the stack's Traefik: 443 -> relay:8000, 8883 -> the broker as plain MQTT, both with the
+# one certificate TLS_MODE picks. A Go template: start.sh sets PAGER_PATH (a prefix such as
+# /kid-pager, or empty for the root), the rest is pager.env.
+{{- $path := env "PAGER_PATH" }}
+{{- $mode := env "TLS_MODE" }}
+
+http:
+  routers:
+    # The app, mounted at PAGER_PATH. Anything outside it is Traefik's own 404, and so are the
+    # scheduled-job routes, which answer only the compose network.
+    app:
+      entryPoints: [websecure]
+      rule: "PathPrefix(`{{ $path }}/`) && !PathPrefix(`{{ $path }}/internal/`)"
+      middlewares:
+{{- if $path }}
+        - strip-path
+{{- end }}
+{{- if ne $mode "selfsigned" }}
+        - hsts
+{{- end }}
+        - body-limit
+      service: relay
+      tls: {}
+    # The live-update stream, held open: body-limit would buffer the whole response.
+    live:
+      entryPoints: [websecure]
+      rule: "PathPrefix(`{{ $path }}/api/live`)"
+      priority: 1000
+{{- if or $path (ne $mode "selfsigned") }}
+      middlewares:
+{{- if $path }}
+        - strip-path
+{{- end }}
+{{- if ne $mode "selfsigned" }}
+        - hsts
+{{- end }}
+{{- end }}
+      service: relay
+      tls: {}
+{{- if $path }}
+    # The bare prefix gets its slash, and the root leads to the app.
+    bare-path:
+      entryPoints: [websecure]
+      rule: "Path(`{{ $path }}`)"
+      middlewares: [add-slash]
+      service: noop@internal
+      tls: {}
+    root:
+      entryPoints: [websecure]
+      rule: "Path(`/`)"
+      middlewares: [to-app]
+      service: noop@internal
+      tls: {}
+{{- end }}
+
+  middlewares:
+    # Strips it from the path as the client encoded it, so %2F stays %2F.
+    strip-path:
+      stripPrefix:
+        prefixes: ["{{ $path }}"]
+    add-slash:
+      redirectRegex:
+        regex: "^(https?://[^/]+){{ $path }}(\\?.*)?$"
+        replacement: "${1}{{ $path }}/${2}"
+        permanent: true
+    to-app:
+      redirectRegex:
+        regex: "^(https?://[^/]+)/(\\?.*)?$"
+        replacement: "${1}{{ $path }}/"
+    # Not for selfsigned: a pinned self-signed host could not be recovered past a warning.
+    hsts:
+      headers:
+        stsSeconds: 31536000
+    body-limit:
+      buffering:
+        maxRequestBodyBytes: 16777216
+
+  services:
+    # Traefik overwrites X-Forwarded-For with the peer's address, never appends: the relay
+    # rate-limits by its first hop, so a client-supplied value must not survive.
+    relay:
+      loadBalancer:
+        servers:
+          - url: "http://relay:8000"
+
+tcp:
+  routers:
+    mqtt:
+      entryPoints: [mqtt]
+      rule: "HostSNI(`*`)"
+      service: mqtt
+      tls: {}
+  services:
+    mqtt:
+      loadBalancer:
+        servers:
+          - address: "{{ env "MQTT_UPSTREAM" }}"
+
+# One certificate for every connection, whatever name the client asks for (a pager may send none).
+tls:
+  stores:
+    default:
+{{- if eq $mode "letsencrypt" }}
+      defaultGeneratedCert:
+        resolver: letsencrypt
+        domain:
+          main: "{{ env "PAGER_HOST" }}"
+{{- else if eq $mode "external" }}
+      defaultCertificate:
+        certFile: /data/certs/external/fullchain.pem
+        keyFile: /data/certs/external/privkey.pem
+{{- else }}
+      # selfsigned: from the stack's own CA, renewed by `init`.
+      defaultCertificate:
+        certFile: /data/certs/web/fullchain.pem
+        keyFile: /data/certs/web/privkey.pem
+{{- end }}

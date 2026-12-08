@@ -3,7 +3,7 @@
 Two-stack end-to-end run of the over-the-air deployment move (docs/MOVE_DESIGN.md §14).
 
 The SOURCE is the cloud-style stack (`relay/docker-compose.yml`: relay, EMQX, Firebase emulators), the
-TARGET the home stack (`home/docker-compose.yml`: relay, Mosquitto, nginx with TLS, mounted at the
+TARGET the home stack (`home/docker-compose.yml`: relay, Mosquitto, Traefik with TLS, mounted at the
 default `/kid-pager`). Both run at once as their own compose projects (`kp-move-src`, `kp-move-tgt`),
 so a run never touches `relay-*` containers, `relay/.env`, `home/data` or `home/pager.env`; the
 target's data directory and env file live in `tools/.e2e-move/` (self-ignoring).
@@ -12,8 +12,8 @@ How the two stacks see each other:
 - The source refuses loopback and private addresses (`app/fed/addr.py`), so the target gets the
   hostname `home.kp-move.test` and, on a Docker network `kp-move-e2e` with a non-private subnet
   (11.0.0.0/24), the address 11.0.0.10. That address is a TCP gateway (`move-gw`) in front of the
-  target's nginx rather than nginx itself: both stacks name their web service `relay`, and a shared
-  network would make each stack's nginx and relay resolve the other's. The source relay maps the
+  target's Traefik rather than Traefik itself: both stacks name their web service `relay`, and a shared
+  network would make each stack's proxy and relay resolve the other's. The source relay maps the
   name to the gateway (`extra_hosts`) and trusts the target's CA through `SSL_CERT_FILE`.
 - This process maps the same name to 127.0.0.1 (a `getaddrinfo` patch), so the simulated pagers and
   the bridge phone reach the target's published 443 and 8883 under the name the order carries.
@@ -135,7 +135,7 @@ def target_compose(*args: str, check: bool = True, capture: bool = False) -> sub
     files = ["-f", str(HOME_DIR / "docker-compose.yml")]
     if BROKER == "emqx":
         files += ["-f", str(HOME_DIR / "docker-compose.emqx.yml")]
-    files += ["-f", str(HOME_DIR / "docker-compose.edge.yml"), "-f", str(TARGET_OVERRIDE)]
+    files += ["-f", str(HOME_DIR / "docker-compose.with-tls-termination.yml"), "-f", str(TARGET_OVERRIDE)]
     env = {
         "PAGER_WEB": "none",  # a relay image without the web export
         "SCHEDULER_MODE": "none",
@@ -145,7 +145,6 @@ def target_compose(*args: str, check: bool = True, capture: bool = False) -> sub
         "PAGER_HTTP_BIND": "127.0.0.1:8081",
         "PAGER_HTTPS_BIND": "127.0.0.1:443",
         "PAGER_MQTTS_BIND": "127.0.0.1:8883",
-        "PAGER_BEAM_BIND": "127.0.0.1:8884",
         "PAGER_MQTT_UPSTREAM": f"{BROKER}:1883",
     }
     return run(["docker", "compose", "-p", TGT_PROJECT, *files, *args], check=check, capture=capture, env=env, cwd=HOME_DIR)
@@ -171,7 +170,7 @@ def write_target_files() -> None:
         )
     )
     GATEWAY_CONF.write_text(
-        "events {}\nstream {\n  server {\n    listen 443;\n    proxy_pass nginx:443;\n  }\n}\n"
+        "events {}\nstream {\n  server {\n    listen 443;\n    proxy_pass traefik:443;\n  }\n}\n"
     )
     TARGET_OVERRIDE.write_text(
         "\n".join(
@@ -180,7 +179,7 @@ def write_target_files() -> None:
                 "  move-gw:",
                 "    image: nginx:stable-alpine",
                 "    depends_on:",
-                "      - nginx",
+                "      - traefik",
                 "    volumes:",
                 f"      - {GATEWAY_CONF}:/etc/nginx/nginx.conf:ro",
                 "    networks:",
@@ -255,7 +254,7 @@ def start_stacks(*, build: bool) -> None:
     run(["docker", "network", "create", "--subnet", SUBNET, NETWORK], check=False, capture=True)
     # The target first: its CA is what the source relay trusts.
     target_compose("up", "-d", *(["--build"] if build else []))
-    wait_until(target_reachable, timeout=180, interval=2, description="the target relay behind nginx")
+    wait_until(target_reachable, timeout=180, interval=2, description="the target relay behind Traefik")
     write_source_override()
     source_compose("up", "-d", *(["--build"] if build else []))
     wait_until(
@@ -299,7 +298,7 @@ def stop_stacks() -> None:
 def dump_logs() -> None:
     for name, compose, services in (
         ("source", source_compose, ("relay", "emqx")),
-        ("target", target_compose, ("relay", BROKER, "nginx")),
+        ("target", target_compose, ("relay", BROKER, "traefik")),
     ):
         for service in services:
             print(f"\n--- {name} {service} logs (tail 80) ---")

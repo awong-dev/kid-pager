@@ -103,11 +103,10 @@ thread pool) shows `FAILED moving` with the failure alert, and the kid retypes i
   `KPCAPS1:` tag (`firmware.py:111-113`, §12.3).
 - The bridge phone builds every request as the URL in use (`Mover.activeUrl`) + path; a 401 clears
   its token unless a move left it a fallback URL (`RelayClient.exec`).
-- At home `PAGER_WEB_PORT`, `PAGER_MQTT_PORT` and `PAGER_BEAM_PORT` are the ports the outside world
-  dials, and the relay advertises those numbers. Behind the owner's reverse proxy
-  (`TLS_MODE=proxy`) they default to 443 and 8883, and Beam uses the pager port. The nginx edge
-  (`docker-compose.edge.yml`) also publishes them, 443, 8883 and 8884 unless set;
-  `PAGER_HTTPS_BIND`, `PAGER_MQTTS_BIND` and `PAGER_BEAM_BIND` change only its local binding.
+- At home `PAGER_WEB_PORT` and `PAGER_MQTT_PORT` are the ports the outside world dials, and the
+  relay advertises those numbers. They default to 443 and 8883, and Beam uses the pager port. The
+  stack's own Traefik (`docker-compose.with-tls-termination.yml`) also publishes them;
+  `PAGER_HTTPS_BIND` and `PAGER_MQTTS_BIND` change only its local binding.
 
 ## 3. Overview
 
@@ -371,7 +370,7 @@ cutover check, the status page) goes through the federation client, so its outbo
 apply: loopback and link-local addresses are refused, and on a cloud relay private ones too. The
 answer's own `baseUrl` must be the address asked. The target's web certificate must verify:
 - a publicly trusted certificate (`TLS_MODE=letsencrypt` or `external`, or a cloud host) needs nothing more;
-- a certificate from the target's own CA (the home default, `TLS_MODE=selfsigned`, whose web
+- a certificate from the target's own CA (`TLS_MODE=selfsigned`, whose web
   certificate and broker CA both come from `data/certs/ca/ca.crt`) needs that CA: the super pastes
   it as `caPem` (optional) on preflight and on Freeze. The source keeps it in its move record and
   trusts it, for this target only, on every call to the target.
@@ -700,9 +699,8 @@ restored afterwards as a separate, optional step.
   the button can be pressed again.
 - **Switch back** moves the recorded SIMs back to the old group. It is refused only while a pager
   is on Beam here, since that would cut it off.
-- **Behind a reverse proxy** (`TLS_MODE=proxy`) the pager port has the public certificate, so
-  `BEAM_PORT` is the pager port. On the nginx edge it is a second listener, 8884 unless
-  `PAGER_BEAM_PORT` is set, because the pager port there has the private CA.
+- **At home** the pager port has the public certificate in every `TLS_MODE` but `selfsigned`, so
+  `BEAM_PORT` is the pager port. With `selfsigned` it is unset: Beam cannot connect.
 
 ## 11. Security
 
@@ -851,19 +849,19 @@ two-URL failover; `tools/test_bridge_sim_move.py`).
 **End to end: `tools/e2e_move.py`** (also `tools/e2e_v2.py --stack move`). Layout, as it runs:
 - **Both stacks at once**, as their own compose projects: the source is the cloud stack
   (`relay/docker-compose.yml`: relay, EMQX, Firebase emulators, `kp-move-src`), the target the home
-  stack (`home/docker-compose.yml`, Mosquitto or `--target-broker emqx`, nginx with TLS, mounted at
+  stack (`home/docker-compose.yml`, Mosquitto or `--target-broker emqx`, Traefik with TLS, mounted at
   `/kid-pager`, `kp-move-tgt`). The target's data directory and env file live in
   `tools/.e2e-move/`, so a run touches no other stack's files.
-- **A TCP gateway in front of the target's nginx.** Both stacks name their web service `relay`, so
-  putting nginx itself on a shared network would make each stack resolve the other's `relay`.
+- **A TCP gateway in front of the target's Traefik.** Both stacks name their web service `relay`, so
+  putting Traefik itself on a shared network would make each stack resolve the other's `relay`.
   Instead a gateway container (`move-gw`) with a fixed address, 11.0.0.10, sits on the shared
-  network `kp-move-e2e` and forwards to the target's nginx; the source maps the target's name
+  network `kp-move-e2e` and forwards to the target's Traefik; the source maps the target's name
   `home.kp-move.test` to it (`extra_hosts`).
 - **A non-private test range.** The outbound address rules (§7.1) have no development exemption,
   so the shared network uses 11.0.0.0/24, which they accept.
 - The source trusts the target's CA through `SSL_CERT_FILE`. The simulated pagers and bridge run in
   the test process, which maps the target's name to 127.0.0.1 and reaches its published 443 and
-  8883 (`PAGER_HTTPS_BIND`, `PAGER_MQTTS_BIND`, `PAGER_BEAM_BIND` on loopback).
+  8883 (`PAGER_HTTPS_BIND`, `PAGER_MQTTS_BIND` on loopback).
 
 What the run covers, in one scenario: the empty target's `move-info` under `/kid-pager`;
 preflight, Freeze, the web send refused, the person's banner with the claim link; a pager's text to
@@ -900,7 +898,7 @@ Firmware bench tests: MOVE_FIRMWARE_DESIGN.md §11 (none run).
 | `relay/app/ingest.py` | freeze for move, the proof, device move state |
 | `relay/app/soracom.py`, `config.py` (`BEAM_PORT`) | Beam switch (§10) |
 | `web/screens/admin/Move.tsx`, `web/components/move/*` | source and target Move pages, accounts panel |
-| `home/nginx/*`, `home/docker-compose.yml` | the Beam listener, `PAGER_MQTTS_BIND`, `PAGER_BEAM_BIND` |
+| `home/traefik/*`, `home/docker-compose.with-tls-termination.yml` | the pager port Beam shares, `PAGER_MQTTS_BIND` |
 | `bridge-android/.../Mover.kt`, `Moves.kt`, `RelayClient.kt`, `Prefs.kt` | bridge phone follow and failover (§8.5-8.7) |
 | `tools/pager_client.py`, `bridge_sim.py`, `e2e_move.py`, `e2e_v2.py --stack move` | test harness (§14) |
 

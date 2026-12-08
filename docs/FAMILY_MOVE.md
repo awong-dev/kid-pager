@@ -46,15 +46,15 @@ Runbook. There are two procedures:
    The target's address is then `https://<PAGER_HOST>/kid-pager`; the bundle is addressed to exactly
    that address and no other.
 3. **Certificates.**
-   - Behind your own reverse proxy (`TLS_MODE=proxy`, what `setup.sh` writes) the web app and the
-     pager port both use the proxy's public certificate, and nothing has to be imported. Soracom
-     Beam uses the pager port (A9).
-   - With the nginx edge, `TLS_MODE=selfsigned` works. Its web certificate and the pagers' broker
-     CA both come from `data/certs/ca/ca.crt`. You will paste that CA into the source at A4, import
-     it into each person's phone and browser (home/README.md) and install it on each bridge phone
-     as a user CA (A10). A public certificate (`TLS_MODE=letsencrypt` or `external`) is required
-     only if a pager uses Soracom Beam: it opens the Beam listener (A9).
-   - The router forwards the target's web and pager ports (and the edge's Beam port) to the proxy
+   - With a public certificate (`TLS_MODE=letsencrypt`, what `setup.sh` writes for the stack's own
+     Traefik; `external`; or `proxy` behind your own reverse proxy) the web app and the pager port
+     both use it, and nothing has to be imported. Soracom Beam uses the pager port (A9).
+   - `TLS_MODE=selfsigned` on the stack's own Traefik works too. Its certificate, for the web app
+     and for pagers, comes from `data/certs/ca/ca.crt`. You will paste that CA into the source at
+     A4, import it into each person's phone and browser (home/README.md) and install it on each
+     bridge phone as a user CA (A10). A public certificate is required only if a pager uses
+     Soracom Beam (A9).
+   - The router forwards the target's web and pager ports to Traefik or the proxy
      or the edge; `setup.sh` on the target prints them (home/README.md, "Ports").
 4. **Settings the bundle cannot carry**: copy them into the target's environment by hand. The import
    report names the ones the source had set (`SORACOM_AUTH_KEY_ID`, `SORACOM_AUTH_KEY`,
@@ -171,15 +171,14 @@ Only if a pager's bearer is Beam, and only if you want it back on Beam afterward
 like the others: each one connects to the target directly, with no change in the Soracom console.
 The SIM's group must let the pager reach the target's address.
 
-To put them back on Beam, the target needs a Beam listener with a public certificate: its reverse
-proxy's pager port, or the nginx edge with `TLS_MODE=letsencrypt` or `external` (A2).
+To put them back on Beam, the target's pager port needs a public certificate: any `TLS_MODE` but
+`selfsigned` (A2).
 
 1. Wait until the target's page shows every Beam pager arrived. The page refuses the next step
    while one is still on the old server, because it would cut that pager off.
 2. On the target's page press **Switch**. With `SORACOM_AUTH_KEY_ID` and `SORACOM_AUTH_KEY` on the
    target it creates the group `pager-beam-<target host>` and moves the SIMs. Without them, do it
-   in the Soracom console (destination `mqtts://<target host>:<Beam port>`: the pager port behind a
-   reverse proxy; `PAGER_BEAM_PORT`, 8884 unless set, on the nginx edge) and press
+   in the Soracom console (destination `mqtts://<target host>:<pager port>`) and press
    **Done, I switched it**.
 3. Press **Switch pagers to Beam**. Each pager tries Beam and reports back. One that cannot reach
    the target through Beam returns to its direct connection by itself and the page says why; fix

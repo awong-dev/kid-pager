@@ -1,7 +1,8 @@
 #!/bin/sh
-# First-time configuration of the home stack behind your own reverse proxy: writes pager.env and
-# .env next to this file, then prints what to add to nginx or traefik. It starts nothing and never
-# overwrites an existing file without --force. README.md, "Install and first run".
+# First-time configuration of the home stack: writes pager.env and .env next to this file. By
+# default the stack runs its own Traefik with a Let's Encrypt certificate; with --own-proxy it
+# stays behind your reverse proxy, and this prints what to add to nginx or traefik. It starts
+# nothing and never overwrites an existing file without --force. README.md, "Install and first run".
 set -eu
 cd "$(dirname "$0")"
 
@@ -16,15 +17,21 @@ Usage: ./setup.sh [options]
   --host NAME          the name pagers, phones and browsers use for this machine,
                        e.g. a dynamic-DNS name (asked for when missing)
   --path PATH          where the app is served (default /kid-pager; / for the root)
-  --web-port N         the https port your reverse proxy answers on, as the internet
-                       sees it (default 443)
-  --mqtt-port N        the port your reverse proxy answers pagers on (MQTT over
-                       TLS), as the internet sees it (default 8883)
-  --proxy KIND         print configuration for nginx, traefik or both (default both)
-  --upstream ADDR      the address your proxy reaches this machine at (default
-                       127.0.0.1). An IP address other than 127.0.0.1, such as the
-                       Docker bridge 172.17.0.1 for a proxy in a container, also
-                       becomes the address the app ports listen on.
+  --web-port N         the https port of the web app, as the internet sees it
+                       (default 443)
+  --mqtt-port N        the port pagers connect to (MQTT over TLS), as the internet
+                       sees it (default 8883)
+  --email ADDR         an address for Let's Encrypt to register the certificate
+                       under (optional)
+  --own-proxy          do not run the stack's own Traefik: a reverse proxy you
+                       already run answers on those ports and terminates TLS
+  --proxy KIND         with --own-proxy (which it implies): print configuration
+                       for nginx, traefik or both (default both)
+  --upstream ADDR      with --own-proxy (which it implies): the address your proxy
+                       reaches this machine at (default 127.0.0.1). An IP address
+                       other than 127.0.0.1, such as the Docker bridge 172.17.0.1
+                       for a proxy in a container, also becomes the address the
+                       app ports listen on.
   --print-proxy        write nothing; print the proxy configuration for the
                        pager.env and .env that are already here
   --force              replace an existing pager.env and .env (the old ones are kept
@@ -38,16 +45,18 @@ die() {
     exit 1
 }
 
-host="" path="" web_port="" mqtt_port="" proxy="" upstream=""
-force=0 print_only=0
+host="" path="" web_port="" mqtt_port="" proxy="" upstream="" email=""
+force=0 print_only=0 own_proxy=0
 while [ $# -gt 0 ]; do
     case "$1" in
     --host) host="${2:?--host needs a value}"; shift 2 ;;
     --path) path="${2:?--path needs a value}"; shift 2 ;;
     --web-port) web_port="${2:?--web-port needs a value}"; shift 2 ;;
     --mqtt-port) mqtt_port="${2:?--mqtt-port needs a value}"; shift 2 ;;
-    --proxy) proxy="${2:?--proxy needs a value}"; shift 2 ;;
-    --upstream) upstream="${2:?--upstream needs a value}"; shift 2 ;;
+    --email) email="${2:?--email needs a value}"; shift 2 ;;
+    --own-proxy) own_proxy=1; shift ;;
+    --proxy) proxy="${2:?--proxy needs a value}"; own_proxy=1; shift 2 ;;
+    --upstream) upstream="${2:?--upstream needs a value}"; own_proxy=1; shift 2 ;;
     --print-proxy) print_only=1; shift ;;
     --force) force=1; shift ;;
     -h | --help) usage; exit 0 ;;
@@ -179,8 +188,38 @@ print_proxy() {
     esac
     cat <<EOF
 
-Router: forward TCP port $mqtt_port to your proxy, like port $web_port. Pagers on
-Soracom Beam use the same port: the Beam group's destination is
+Router: forward TCP port $mqtt_port to your proxy, like port $web_port.
+EOF
+    print_next
+}
+
+print_traefik_stack() {
+    app_path="${path:-/kid-pager}"
+    app_path="${app_path%/}"
+    url_port=":$web_port"
+    acme_port="" acme_check="port 443"
+    if [ "$web_port" = 443 ]; then
+        url_port=""
+    else
+        acme_port=", and port 80 to port 80"
+        acme_check="port 80"
+    fi
+    cat <<EOF
+
+The stack runs its own Traefik, which gets a certificate for $host
+from Let's Encrypt.
+
+Router: forward TCP ports $web_port and $mqtt_port to the same ports of this
+machine$acme_port. $host must already lead to your
+router: Let's Encrypt checks it on $acme_check.
+EOF
+    print_next
+}
+
+# The part both ways of running share. Uses host, mqtt_port, url_port and app_path.
+print_next() {
+    cat <<EOF
+Pagers on Soracom Beam use the pager port too: the Beam group's destination is
 mqtts://$host:$mqtt_port.
 
 Then:
@@ -207,6 +246,8 @@ bind_port() { # bind_port KEY DEFAULT
 
 if [ "$print_only" = 1 ]; then
     [ -f pager.env ] || die "there is no pager.env here yet; run ./setup.sh first"
+    [ "$(value pager.env TLS_MODE)" = proxy ] ||
+        die "pager.env is not set up for your own reverse proxy (TLS_MODE=proxy); there is nothing to print"
     host=$(value pager.env PAGER_HOST)
     path=$(value pager.env PAGER_PATH)
     web_port=$(value .env PAGER_WEB_PORT)
@@ -254,9 +295,23 @@ case "$host" in
 *[!A-Za-z0-9.:-]* | *://*) die "the host is a bare name or IP address, not $host" ;;
 esac
 
-[ -n "$web_port" ] || ask web_port "The https port your reverse proxy answers on" 443
-[ -n "$mqtt_port" ] || ask mqtt_port "The port it should answer pagers on" 8883
-[ -n "$proxy" ] || ask proxy "Print configuration for nginx, traefik or both" both
+if [ "$own_proxy" = 0 ]; then
+    answer=""
+    ask answer "Do you already run a reverse proxy (nginx, traefik) to put this behind? (yes/no)" no
+    case "$answer" in
+    [Yy]*) own_proxy=1 ;;
+    esac
+fi
+[ -n "$web_port" ] || ask web_port "The https port of the web app, as the internet sees it" 443
+[ -n "$mqtt_port" ] || ask mqtt_port "The port pagers connect to, as the internet sees it" 8883
+if [ "$own_proxy" = 1 ]; then
+    [ -n "$proxy" ] || ask proxy "Print configuration for nginx, traefik or both" both
+else
+    [ -n "$email" ] || ask email "An email address for Let's Encrypt (optional)"
+fi
+case "$email" in
+*[!A-Za-z0-9@._+-]*) die "--email is an email address, not $email" ;;
+esac
 case "${proxy:-both}" in
 nginx | traefik | both) ;;
 *) die "--proxy is nginx, traefik or both, not $proxy" ;;
@@ -293,18 +348,32 @@ fi
     echo "# Written by setup.sh. Nothing here is secret: the stack generates every password and key"
     echo "# into data/. pager.env.example explains each value."
     echo "PAGER_HOST=$host"
-    echo "# proxy: your reverse proxy terminates TLS for the web app and for pagers."
-    echo "TLS_MODE=proxy"
+    if [ "$own_proxy" = 1 ]; then
+        echo "# proxy: your reverse proxy terminates TLS for the web app and for pagers."
+        echo "TLS_MODE=proxy"
+    else
+        echo "# letsencrypt: the stack's own Traefik terminates TLS for the web app and for pagers,"
+        echo "# with a certificate it gets from Let's Encrypt."
+        echo "TLS_MODE=letsencrypt"
+        echo "LETSENCRYPT_EMAIL=$email"
+    fi
     [ -z "$path" ] || echo "PAGER_PATH=$path"
 } >pager.env
 
 {
     echo "# Written by setup.sh; read by docker compose. docker-compose.yml explains each value."
-    echo "# The ports your reverse proxy answers on, as the outside world dials them. Pagers store"
-    echo "# the pager port: choose before you provision any."
+    echo "# The web app's and the pagers' ports, as the outside world dials them. Pagers store the"
+    echo "# pager port: choose before you provision any."
     echo "PAGER_WEB_PORT=$web_port"
     echo "PAGER_MQTT_PORT=$mqtt_port"
-    if is_ip "$upstream" && [ "$upstream" != 127.0.0.1 ]; then
+    if [ "$own_proxy" = 0 ]; then
+        echo "# The stack's own Traefik, for every docker compose command here."
+        echo "COMPOSE_FILE=docker-compose.yml:docker-compose.with-tls-termination.yml"
+        if [ "$web_port" != 443 ]; then
+            echo "# Let's Encrypt checks the name on port 80 when the web app is not on 443."
+            echo "PAGER_HTTP_BIND=80"
+        fi
+    elif is_ip "$upstream" && [ "$upstream" != 127.0.0.1 ]; then
         echo "# Where the proxy reaches the relay and the broker."
         echo "PAGER_APP_HTTP_BIND=$upstream:$HTTP_LOCAL"
         echo "PAGER_APP_MQTT_BIND=$upstream:$MQTT_LOCAL"
@@ -313,6 +382,10 @@ fi
 
 echo
 echo "Wrote $(pwd)/pager.env and $(pwd)/.env"
+if [ "$own_proxy" = 0 ]; then
+    print_traefik_stack
+    exit 0
+fi
 http_local=$HTTP_LOCAL mqtt_local=$MQTT_LOCAL
 print_proxy
 if ! is_ip "$upstream"; then

@@ -1,8 +1,10 @@
 # The home server stack: the app servers, with no web server in front.
 #   ./setup.sh && docker compose up -d
-# The relay answers plain HTTP and the broker plain MQTT, on loopback. Your own reverse proxy
-# terminates TLS for both with its public certificate; setup.sh prints its configuration.
-# docker-compose.edge.yml adds an nginx edge for a machine that has no proxy.
+# The relay answers plain HTTP and the broker plain MQTT, on loopback.
+# docker-compose.with-tls-termination.yml adds the stack's own Traefik, which terminates TLS for
+# both with a Let's Encrypt certificate; setup.sh selects it in home/.env (COMPOSE_FILE).
+# `./setup.sh --own-proxy` leaves it out: your own reverse proxy terminates TLS for both with its
+# public certificate, and setup.sh prints its configuration.
 # Mosquitto with dynamic-security; the relay is its one MQTT client (BROKER_MODE=mqtt).
 # Everything worth backing up lives in ./data. PAGER_DATA_DIR and PAGER_ENV_FILE move it and pager.env.
 #
@@ -10,8 +12,8 @@
 #   PAGER_APP_HTTP_BIND   127.0.0.1:18480  the relay, plain HTTP
 #   PAGER_APP_MQTT_BIND   127.0.0.1:11883  the broker, plain MQTT
 # Neither may be reachable from the internet. PAGER_WEB_PORT and PAGER_MQTT_PORT are the ports
-# your proxy answers on as the outside world dials them, written into the links, setup codes and
-# move orders the relay hands out. Unset, they are 443 and 8883.
+# Traefik or your proxy answers on as the outside world dials them, written into the links, setup
+# codes and move orders the relay hands out. Unset, they are 443 and 8883.
 
 name: pager-home
 
@@ -41,10 +43,9 @@ services:
     command: ["python", "-m", "app.homeinit"]
     env_file: ["${PAGER_ENV_FILE:-pager.env}"]
     environment:
-      # Empty: the default of the TLS_MODE (app/homeinit.py).
+      # Empty: the default (app/homeinit.py).
       PAGER_WEB_PORT: ${PAGER_WEB_PORT:-}
       PAGER_MQTT_PORT: ${PAGER_MQTT_PORT:-}
-      PAGER_BEAM_PORT: ${PAGER_BEAM_PORT:-}
     volumes:
       - ${PAGER_DATA_DIR:-./data}:/data
     restart: "no"

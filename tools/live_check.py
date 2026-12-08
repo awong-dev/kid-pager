@@ -7,7 +7,7 @@ Against a running `home/` stack with `DEV_MODE=1` in `home/pager.env`:
    SMS log, messages, conversations, alerts, allow edges, backends,
    settings -- with the fields `firestore.rules` decides on;
 2. for a member, a family admin and a super (sessions from `/api/dev/token`)
-   opens `GET /api/live` through nginx and subscribes each page's queries,
+   opens `GET /api/live` through the stack's proxy and subscribes each page's queries,
    built exactly as `web/lib/live/queries.ts` builds them;
 3. compares each snapshot with the documents `firestore.rules` admits, written
    out by hand below (403 where the rules refuse the query outright), and

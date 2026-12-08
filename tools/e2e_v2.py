@@ -11,7 +11,7 @@ Usage (needs the relay virtualenv -- imports `httpx`/`firebase-admin`):
     relay/.venv/bin/python tools/e2e_v2.py                 # all scenarios
     relay/.venv/bin/python tools/e2e_v2.py bootstrap allowlist
     relay/.venv/bin/python tools/e2e_v2.py location_periodic location_on_demand
-    relay/.venv/bin/python tools/e2e_v2.py --stack home     # the home stack (Mosquitto), through nginx/TLS
+    relay/.venv/bin/python tools/e2e_v2.py --stack home     # the home stack (Mosquitto), through Traefik/TLS
     relay/.venv/bin/python tools/e2e_v2.py --stack home-emqx  # the same with the EMQX override
     relay/.venv/bin/python tools/e2e_v2.py --stack move       # cloud stack -> home stack, both at once
     relay/.venv/bin/python tools/e2e_v2.py --stack move-emqx  # the same, the home stack on EMQX
@@ -50,8 +50,8 @@ EMQX_SETUP_SCRIPT = TOOLS_DIR / "emqx_setup.py"
 RELAY_VENV_PYTHON = RELAY_DIR / ".venv" / "bin" / "python3"
 
 # `--stack home` uses home/docker-compose.yml (the relay as an MQTT client of Mosquitto,
-# BROKER_MODE=mqtt) plus docker-compose.edge.yml and the `test` profile (bridge-sim), reached only
-# through the nginx edge with the stack's own CA. `--stack home-emqx` adds the EMQX override (BROKER_MODE=rest).
+# BROKER_MODE=mqtt) plus docker-compose.with-tls-termination.yml and the `test` profile (bridge-sim), reached only
+# through the stack's Traefik with the stack's own CA. `--stack home-emqx` adds the EMQX override (BROKER_MODE=rest).
 STACK = "cloud"
 HOME_STACK = False  # STACK is "home" or "home-emqx"
 BROKER = "emqx"  # the broker's compose service: "emqx" or "mosquitto"
@@ -287,7 +287,7 @@ def configure_emqx() -> None:
 
 
 def _verify() -> Any:
-    """httpx `verify` for RELAY_URL: the home stack's own CA (nginx on 443)."""
+    """httpx `verify` for RELAY_URL: the home stack's own CA (Traefik on 443)."""
     if HOME_STACK:
         import ssl
 
@@ -373,7 +373,7 @@ def _clear_home_data() -> None:
 
 
 def dump_logs() -> None:
-    services = ("relay", BROKER, "nginx") if HOME_STACK else ("relay", "emqx", "firebase")
+    services = ("relay", BROKER, "traefik") if HOME_STACK else ("relay", "emqx", "firebase")
     for service, tail in zip(services, ("120", "60", "40"), strict=True):
         print(f"\n--- docker compose logs {service} --tail {tail} ---")
         result = compose("logs", service, "--tail", tail, check=False, capture=True)
@@ -381,7 +381,7 @@ def dump_logs() -> None:
 
 
 def internal(path: str) -> dict[str, Any]:
-    """`POST /internal/{tick,sweep}`. The home stack's nginx refuses `/internal/` from outside, so
+    """`POST /internal/{tick,sweep}`. The home stack's Traefik refuses `/internal/` from outside, so
     there the call is made from inside the compose network with `X-Relay-Webhook-Key`."""
     if not HOME_STACK:
         resp = httpx.post(f"{RELAY_URL}{path}", timeout=60.0, verify=_verify())
@@ -1239,7 +1239,7 @@ _HOST_MQTT = None
 
 def _host_mqtt():
     """Mosquitto stack: one `app.broker_mqtt.MqttBrokerClient` from this host,
-    over nginx's TLS 8883 with the stack's CA, logged in as `relay` under its
+    over Traefik's TLS 8883 with the stack's CA, logged in as `relay` under its
     own client id (never the relay's), with no device subscriptions."""
     global _HOST_MQTT
     if _HOST_MQTT is None:
@@ -2278,7 +2278,7 @@ def main(argv: list[str] | None = None) -> int:
         default="cloud",
         help="cloud: relay/docker-compose.yml (emulators, EMQX, plain ports). home: "
         "home/docker-compose.yml (Mosquitto, the relay as its MQTT client) + the test profile, "
-        "through nginx's TLS edge with the stack's own CA. "
+        "through the stack's Traefik with the stack's own CA. "
         "home-emqx: the same plus home/docker-compose.emqx.yml (EMQX, BROKER_MODE=rest). Both "
         "home stacks run as compose project pager-e2e with home/.e2e-data and home/.e2e.env "
         "(never home/data or home/pager.env), removed afterwards. "
@@ -2309,12 +2309,12 @@ def main(argv: list[str] | None = None) -> int:
     HOME_STACK = STACK in ("home", "home-emqx")
     if STACK == "home":
         BROKER = "mosquitto"
-        COMPOSE_FILES[:] = [HOME_DIR / "docker-compose.yml", HOME_DIR / "docker-compose.edge.yml"]
+        COMPOSE_FILES[:] = [HOME_DIR / "docker-compose.yml", HOME_DIR / "docker-compose.with-tls-termination.yml"]
     elif STACK == "home-emqx":
         COMPOSE_FILES[:] = [
             HOME_DIR / "docker-compose.yml",
             HOME_DIR / "docker-compose.emqx.yml",
-            HOME_DIR / "docker-compose.edge.yml",
+            HOME_DIR / "docker-compose.with-tls-termination.yml",
         ]
     if HOME_STACK:
         RELAY_URL = "https://localhost"

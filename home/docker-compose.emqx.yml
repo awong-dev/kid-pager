@@ -1,7 +1,7 @@
 # EMQX instead of Mosquitto, with the relay in BROKER_MODE=rest. Mosquitto is not started.
 #   docker compose -f docker-compose.yml -f docker-compose.emqx.yml up -d
 # The dashboard/REST API is published on 127.0.0.1:18083 only; EMQX state is in the `emqx-data` volume.
-# With docker-compose.edge.yml as well, set PAGER_MQTT_UPSTREAM=emqx:1883.
+# With docker-compose.with-tls-termination.yml as well, set PAGER_MQTT_UPSTREAM=emqx:1883.
 
 x-relay-image: &relay-image
   image: pager-relay-home:local

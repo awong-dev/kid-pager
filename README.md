@@ -101,12 +101,16 @@ configurations in this repository.  It should essentially be 4 commands:
 git clone https://github.com/awong-dev/kid-pager.git
 cd kid-pager/home
 ./setup.sh
-docker compose -f docker-compose.edge.yml up -d 
+docker compose up -d
 ```
 
 This will start up the MQTT Server, the Relay Server, and then front them
 both with a Traefik reverse proxy that provides https termination
 using LetsEncrypt.
+
+If the machine already runs a reverse proxy of its own, `./setup.sh --own-proxy`
+leaves Traefik out and prints what to add to yours instead: see
+[home/README.md](home/README.md#behind-your-own-reverse-proxy).
 
 For port forwarding, use the information printed out by `setup.sh` to
 forward the two ports to your server on your internet router.

@@ -37,7 +37,7 @@
 - [FEDERATION_DESIGN.md](FEDERATION_DESIGN.md): relay-to-relay messaging between families: peering, shared people, outbox and receipts.
 - [GNSS_DISABLE_DESIGN.md](GNSS_DISABLE_DESIGN.md): per-device `cfg.loc.gnss` setting that stops the pager from powering the GNSS receiver.
 - [GROUP_CHAT_DESIGN.md](GROUP_CHAT_DESIGN.md): group chat basics: conversation store, routing, the sender on the pager, web UI.
-- [HOMESERVER_DESIGN.md](HOMESERVER_DESIGN.md): the home deployment: nginx, Mosquitto and one relay image under docker compose.
+- [HOMESERVER_DESIGN.md](HOMESERVER_DESIGN.md): the home deployment: Traefik, Mosquitto and one relay image under docker compose.
 - [HOOKS_DESIGN.md](HOOKS_DESIGN.md): message hooks: where filters and processors run, verdicts, failure handling, callback API.
 - [LOCATION_TRACKING_DESIGN.md](LOCATION_TRACKING_DESIGN.md): background location: an hourly cell fix when stationary, cell plus GNSS when moving.
 - [LONG_BODY_DESIGN.md](LONG_BODY_DESIGN.md): message bodies up to 1024 bytes, split by the relay for pagers that cannot take them whole.
