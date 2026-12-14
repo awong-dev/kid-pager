@@ -20,10 +20,10 @@ extern const buzzer_note_t buzzer_seq_new_msg[];
 void buzzer_init(void);
 
 // Plays `n` notes (max BUZZER_MAX_STEPS), replacing any sequence. Power effect: CPU wakes per note.
-#define BUZZER_MAX_STEPS 64
+#define BUZZER_MAX_STEPS 80
 bool buzzer_play(const buzzer_note_t *seq, size_t n);
 
-// First `n` notes of the Mario tune (clamped to 28).
+// First `n` notes of the Mario tune (clamped to TUNE_MARIO_NOTES).
 bool buzzer_play_mario(size_t n);
 
 // Silences at once; pins end low.

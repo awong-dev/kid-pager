@@ -1032,7 +1032,9 @@ static int cmd_buzz(int argc, char **argv)
     } else if (argc >= 2 && strcmp(argv[1], "mario") == 0) {
         size_t n = argc >= 3 ? (size_t) atoi(argv[2]) : TUNE_MARIO_DEFAULT_NOTES;
         printf("mario: %u notes\n", (unsigned) (n > TUNE_MARIO_NOTES ? TUNE_MARIO_NOTES : n));
-        buzzer_play_mario(n);
+        if (!buzzer_play_mario(n)) {
+            printf("mario: not played (sequence too long)\n");
+        }
     } else if (argc >= 3 && atoi(argv[1]) > 0) {
         buzzer_note_t one = {.hz = (uint16_t) atoi(argv[1]), .ms = (uint16_t) atoi(argv[2])};
         buzzer_play(&one, 1);
@@ -1126,6 +1128,10 @@ static void register_peripheral_cmds(void)
     }
 }
 
+#ifdef PAGER_DEBUG_NO_LIGHT_SLEEP
+static int cmd_disptest(int argc, char **argv);
+#endif
+
 // Starts the USB-serial REPL task that waits for `setup <code>`.
 static void start_setup_console(void)
 {
@@ -1185,6 +1191,15 @@ static void start_setup_console(void)
         .func = &cmd_at,
     };
     ESP_ERROR_CHECK(esp_console_cmd_register(&at_cmd));
+
+    // Debug build only: panel bring-up on an unprovisioned unit.
+    const esp_console_cmd_t disptest_cmd = {
+        .command = "disptest",
+        .help = "disptest [info|bars|step <n>|seq [n0] [n1] [ms]|full|swreset] -- e-paper bench harness",
+        .hint = NULL,
+        .func = &cmd_disptest,
+    };
+    ESP_ERROR_CHECK(esp_console_cmd_register(&disptest_cmd));
 #endif
 
     ESP_ERROR_CHECK(esp_console_start_repl(repl));

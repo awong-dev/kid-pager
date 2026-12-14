@@ -1,4 +1,4 @@
-/* Built-in tune table: lead line at 200 bpm, onsets in 1/4-beat units of 75 ms. */
+/* Built-in tune table: lead line at 167 bpm, onsets in 1/4-beat units of 90 ms. */
 #include "tunes.h"
 
 typedef struct {
@@ -7,12 +7,14 @@ typedef struct {
 } mario_note_t;
 
 static const mario_note_t k_mario[TUNE_MARIO_NOTES] = {
-    {NOTE_G4, 0},   {NOTE_G4, 4},   {NOTE_A4, 8},   {NOTE_A4, 12},  {NOTE_B4, 16},
-    {NOTE_B4, 20},  {NOTE_A4, 23},  {NOTE_GS4, 27}, {NOTE_A4, 28},  {NOTE_G4, 32},
-    {NOTE_G4, 36},  {NOTE_A4, 40},  {NOTE_A4, 44},  {NOTE_B4, 47},
-    {NOTE_C5, 64},  {NOTE_C5, 68},  {NOTE_D5, 72},  {NOTE_D5, 76},  {NOTE_E5, 80},
-    {NOTE_E5, 84},  {NOTE_D5, 87},  {NOTE_CS5, 91}, {NOTE_D5, 92},  {NOTE_C5, 96},
-    {NOTE_C5, 100}, {NOTE_D5, 104}, {NOTE_D5, 108}, {NOTE_E5, 111},
+    {NOTE_FS4, 0},   {NOTE_DS4, 3},   {NOTE_FS4, 4},   {NOTE_GS4, 7},   {NOTE_DS4, 10},
+    {NOTE_GS4, 11},  {NOTE_AS4, 15},  {NOTE_DS4, 18},  {NOTE_AS4, 19},  {NOTE_GS4, 22},
+    {NOTE_G4, 26},   {NOTE_GS4, 27},  {NOTE_FS4, 31},  {NOTE_DS4, 34},  {NOTE_FS4, 35},
+    {NOTE_GS4, 38},  {NOTE_DS4, 41},  {NOTE_GS4, 42},  {NOTE_AS4, 45},
+    {NOTE_B4, 62},   {NOTE_GS4, 65},  {NOTE_B4, 66},   {NOTE_CS5, 69},  {NOTE_GS4, 72},
+    {NOTE_CS5, 73},  {NOTE_DS5, 77},  {NOTE_GS4, 80},  {NOTE_DS5, 81},  {NOTE_CS5, 84},
+    {NOTE_C5, 88},   {NOTE_CS5, 89},  {NOTE_B4, 93},   {NOTE_GS4, 96},  {NOTE_B4, 97},
+    {NOTE_CS5, 100}, {NOTE_GS4, 103}, {NOTE_CS5, 104}, {NOTE_DS5, 107},
 };
 
 uint32_t tune_mario_onset_ms(size_t i)
