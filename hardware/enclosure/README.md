@@ -1,6 +1,22 @@
 # Enclosure: display cassette faceplate
 
-One printed plate that closes the Altoids tin under the lid: bezel over the bare 2.9" glass, control band
+**Target tin: the survivalgear.us aluminium "Altoid" tin**
+(https://www.survivalgear.us/products/aluminum-altoid-tins). All three plates share one outline, 57.05 x 92.2 mm
+with R13.15 corners (57.5 x 93.1 over the crush ribs). That outline is a press fit in the aluminium tin and
+is **too large for a genuine Altoids tin**.
+
+| plate | board | source | output |
+|---|---|---|---|
+| v1 | carrier v1 (`hw-v1`) | `faceplate.py` | `out/` |
+| v2 | carrier v2 (`hardware/carrier`, `hw-v2`) | `faceplate_v2.py` | `out/v2/` |
+| minimal | carrier-minimal (`hardware/carrier-minimal`, `hw-v1-minimal`) | `faceplate_minimal.py` | `out/minimal/` |
+
+v1 has been printed and fitted. v2 and minimal reuse its outline, tabs, crush ribs and hinge notches unchanged
+and differ only in the openings and the features that touch the board; neither has been printed yet.
+
+# Faceplate v1
+
+One printed plate that closes the tin under the lid: bezel over the bare 2.9" glass, control band
 on the hinge side (USB-C, front-light button, power slide), skirt tabs that press into the tin, and the
 holder for the 40 x 20 panel board. Built for a carrier board with no mounting holes, a 38.9 x 49 mm
 outline, an R5.45 corner at the hinge / Walter end and a SIM notch in the far edge, and for
@@ -63,7 +79,8 @@ unit if wanted.
   up to 13.57 under the glass back 14.2). FPC connectors face +y, SH-8 faces -y toward the carrier, SH-2
   (J5) at the far end where the far post is opened for its plug. FH34SRJ height assumed 1.0 mm (no model).
 - Walter header pins trimmed after soldering (fillets ~1 mm; untrimmed pins reach z 15.6 and hit the rim).
-- Tin interior from Assembled V0.2.step (57.65 x 92.8, R13.45, walls straight). Lid hinge tabs assumed to
+- Tin interior 57.65 x 92.8, R13.45, walls straight. These numbers were first modelled from an Altoids tin,
+  but the printed plate is too large for one and fits the aluminium tin. Lid hinge tabs assumed to
   intrude at most 1.5 mm at y 88-97 and 128-137.
 
 ## Carrier outline vs the tin
@@ -111,7 +128,8 @@ kx 110.55; no plate feature depends on it.
 ## How the board is held (no pin)
 - **x/y and rotation:** the USB-C shell in its slot (0.15 per side across, 0.40 along). The board unit
   is also taped to the tin floor, so the slot only has to keep the plate and board aligned.
-- **Height:** the corner foot (board 77.6, 59.6) and the two far-edge rail segments rest on bare mask;
+- **Height:** the corner foot (board 77.3, 59.5, dia 2.4) and the two far-edge rail segments rest on bare
+  mask, clear of SW1's pads and of TP5;
   the battery foot and the panel-board posts rest on the battery, as in v1.
 - **No locating pin.** The board's 1.10 NPTH H4 at (102.743, 72.009) is under the glass, where no plate
   feature can reach. H4 is optional; nothing in the plate uses it.
@@ -145,4 +163,31 @@ slider cap clear of the plate at both travel ends, foot and rails on the board.
   top).** The SH headers clear the glass by only 0.33: if the board sits more than 0.33 higher, raise
   GLASS_TOP. The FL cap tolerates the board up to 0.6 higher before its flange holds the button down.
 - SW2 knob centred across the body (vendor drawing shows it so; not measured on a part).
-- Fusion: the script imports from `out/`; point `OUT` at `out/v2` (or copy the v2 STEPs over) to load v2.
+- Fusion: the script imports from `out/`; point `OUT` at `out/v2` or `out/minimal` to load another plate.
+
+# Faceplate minimal: carrier-minimal
+
+Source `faceplate_minimal.py` -> `out/minimal/` (same frame, outline and print orientation as v1 and v2).
+Carrier-minimal has no USB-C of its own: the Walter's port powers, charges and flashes the pager, and it is
+reached through the tin wall, not through the plate. The board is the v2 outline cut short at kx 104.8
+(world y 102.77), with the Walter in the same place, so the stack heights are v2's.
+
+| part | board (kx, ky) | world (x, y) | what the plate does |
+|---|---|---|---|
+| SW1 TS-1187A-S16 | 82.42, 61.09 | -40.18, 80.39 | as v2: 4.0 hole and the captive cap |
+| SW2 MSS12C02LS | 91.31, 60.71 | -40.56, 89.28 | as v2: 2.9 x 5.4 slot and the slide cap, where v2 has the USB-C |
+
+Differences from v2:
+- No USB-C opening, and no opening in the far glass rim (there is no connector under it).
+- **L-rib at the far / battery-end board corner** (as on v1), 0.2 clear of both edges. With no USB-C shell
+  to register on, push the board into this corner when the plate goes on; SW1 and SW2 then line up.
+- No H4 spacer: the board has no hole and overhangs the battery by under 6 mm.
+- The foot, the rail segments, the battery foot, the panel-board holder, the tabs, the hinge notches and the
+  wire channel are v2's. The first rail segment starts past TP4, which sits where v2 has TP5.
+
+Checked: boolean intersection of the plate and both caps (slide cap at mid travel and at each end) against a
+KiCad STEP export of the board at CARRIER_TOP shows no overlaps, and the foot and rails land on bare mask.
+The export has no 3D models for SW1 and SW2, so those fits rest on the datasheet dimensions used for v2.
+
+Open: the plate has no feature for the Walter's USB-C, and where its plug passes the tin wall was not
+modelled. Check the plug against the lid's hinge tabs and the plate's wall tabs before cutting the tin.

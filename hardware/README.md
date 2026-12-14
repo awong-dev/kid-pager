@@ -4,7 +4,7 @@
 |---|---|
 | `carrier/` | Carrier board (current: v2) and, under `carrier/panel/`, the panel board for the e-ink glass. |
 | `carrier-minimal/` | v1-minimal: a carrier fork powered and flashed through the Walter's own USB. |
-| `enclosure/` | Printed faceplate for the Altoids tin. |
+| `enclosure/` | Printed faceplates (carrier v1, v2 and minimal) for the [survivalgear.us aluminium tin](https://www.survivalgear.us/products/aluminum-altoid-tins). Too large for a genuine Altoids tin. |
 | `PERIPHERALS-BOM.md` | Shopping list for everything that is not on the boards. |
 
 ## Revisions

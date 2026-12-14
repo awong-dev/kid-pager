@@ -1,4 +1,8 @@
-"""Kid-pager faceplate (display cassette top plate) for the Altoids tin build, v2.
+"""Kid-pager faceplate (display cassette top plate) for the aluminium-tin build, v2 (carrier v2).
+
+Target tin: the survivalgear.us aluminium "Altoid" tin (https://www.survivalgear.us/products/aluminum-altoid-tins).
+The 57.05 x 92.2 mm plate outline (57.5 x 93.1 over the crush ribs) is a press fit in that tin and is too
+large for a genuine Altoids tin.
 
 Parametric CadQuery model for the cost-reduced carrier layout: USB-C, SW1 and SW2 in one row along the
 hinge edge, board end at kx 110.55. The board's only locating hole H4 sits under the glass where the plate
@@ -14,7 +18,7 @@ Assumptions that must be checked against hardware:
     J6 ShouHan TYPE-C 16PLT-H6.5 at (92.71, 61.09), SW1 TS-1187A-S16 at (82.42, 61.09),
     SW2 MSS12C02LS-HB2.0 at (105.28, 61.09);
   * H4 (1.10 mm NPTH at board (102.743, 72.009)) over the battery; carrier underside to battery top = H4_GAP;
-  * tin interior from "Assembled V0.2.step" (Altoids bottom lid v4).
+  * tin interior 57.65 x 92.8, R13.45: the outline of faceplate.py (v1), which fits the aluminium tin.
 Run:  <cadquery python> faceplate_v2.py
 """
 import cadquery as cq
@@ -62,7 +66,7 @@ J6_OPEN = (J6_SHELL[0] + 2 * 0.15, J6_SHELL[1] + 2 * 0.40)
 # SW1 front-light tactile: XKB TS-1187A-S16 (C42420254), 5.15 sq body, H 1.5, round button dia 2.0,
 # travel 0.2 mm. The cap rests on the button by gravity; a flange under the band keeps it captive.
 SW1 = kw(82.423, 61.087)         # (-40.18, 80.39)
-SW1_H = 1.5
+SW1_H = 1.6                      # vendor drawing says 1.5; the part's STEP model puts the button top at 1.58
 SW1_BUTTON_D = 2.0
 FL_SHAFT_D = 3.6                 # shaft through the plate
 SW1_HOLE = FL_SHAFT_D + 0.4
@@ -96,10 +100,12 @@ H4_FLOOR = 0.3                   # disc floor under the pin hole
 PIN_LEN = BOARD_T + H4_GAP - H4_FLOOR - 0.1   # cut the pin to this: flush on top, 0.1 short of the hole floor
 
 # height datums resting on bare solder mask (the board has no mounting holes)
-FOOT = kw(77.6, 59.6)            # hinge / Walter-end corner (-41.67, 75.57): inside the board's R5.45 corner arc, clear of C6
-FOOT_D = 3.0
+FOOT = kw(77.3, 59.5)            # hinge / Walter-end corner (-41.77, 75.27): 0.08 inside the board's R5.45 corner
+                                 # arc (centre 79.75, 62.88) and 0.47 clear of SW1's nearest pad
+FOOT_D = 2.4
 RAIL_X = (3.4, 4.9)              # far-side edge strip outside the glass rim, inside the board edge
-RAIL_Y = [(73.5, 79.0), (90.2, 101.0)]   # two segments: SIM notch at y 79.4..89.7; J2 courtyard starts at y 101.45
+RAIL_Y = [(77.1, 79.0), (90.2, 101.0)]   # segment 1 starts past TP5 (pad to y 76.8); SIM notch at y 79.4..89.7;
+                                         # J3 courtyard starts at y 101.45
 BAT_FOOT = (-39.5, 114.0)        # 3 x 3 foot on the battery at the hinge / battery-end corner (wires pass at y >= 116)
 BAT_FOOT_W = 3.0
 LEG_D = 4.4                      # standoff on the 4.5 mm copper-free annulus

@@ -1,4 +1,8 @@
-"""Kid-pager faceplate (display cassette top plate) for the Altoids tin build, v1.
+"""Kid-pager faceplate (display cassette top plate) for the aluminium-tin build, v1 (carrier v1).
+
+Target tin: the survivalgear.us aluminium "Altoid" tin (https://www.survivalgear.us/products/aluminum-altoid-tins).
+The 57.05 x 92.2 mm plate outline (57.5 x 93.1 over the crush ribs) is a press fit in that tin and is too
+large for a genuine Altoids tin.
 
 Parametric CadQuery model.
 Frame: the Fusion assembly frame used by hardware/carrier/Assembled*.step
@@ -10,7 +14,7 @@ Assumptions that must be checked against hardware:
     FPC leaving the +y (battery-end) short edge, centred;
   * carrier top at CARRIER_TOP, part positions from pager-carrier.kicad_pcb
     (no holes, J6 USB4235, SW1 at the corner -> TS-1109S-C-H 7 mm, SW2 JS102011SAQN);
-  * tin interior from "Assembled V0.2.step" (Altoids bottom lid v4).
+  * tin interior 57.65 x 92.8, R13.45 (first modelled from an Altoids tin; it is the aluminium tin that it fits).
 Run:  <cadquery python> faceplate.py
 """
 import cadquery as cq
