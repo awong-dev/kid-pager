@@ -795,7 +795,11 @@ static void kbd_task(void *arg)
         xSemaphoreGive(s_kb_bus_mutex);
 
         if (byte) {
+#ifdef PAGER_DEBUG_NO_LIGHT_SLEEP
+            ESP_LOGI(TAG, "CardKB: 0x%02x", byte);
+#else
             ESP_LOGD(TAG, "CardKB: 0x%02x", byte);
+#endif
             input_feed_key(byte);
         }
         ulTaskNotifyTake(pdTRUE, 1); // 10 ms; wakes early on rail or pause change

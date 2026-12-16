@@ -102,6 +102,9 @@ static void arm_awake_window(int64_t now_us)
 static void push_event(input_event_t evt)
 {
     /* Non-blocking: a full queue drops the event. */
+    if (s_queue == NULL) {
+        return; /* Setup mode: input_init() has not run, nothing consumes events */
+    }
     frontlight_activity(); /* restarts the front light's idle timer */
     if (xQueueSend(s_queue, &evt, 0) != pdTRUE) {
         ESP_LOGW(TAG, "input event queue full, dropping event type=%d", (int) evt.type);
