@@ -34,7 +34,7 @@ the physical reset rather than polling the port.
 ## Console commands
 
 Setup mode has `setup`, `carrier` and `bearer`; on the debug build it also has `nettest`, `mqtttest`,
-`at` and `disptest`. Outside Setup mode the debug build has all of these.
+`at`, `disptest` and `fuel`. Outside Setup mode the debug build has all of these.
 
 | Command | Does |
 |---|---|

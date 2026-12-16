@@ -20,6 +20,9 @@
 #include "soc/rtc_cntl_reg.h"
 #include "soc/rtc_io_reg.h"
 #include "driver/i2c.h"
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+#include "hal/usb_serial_jtag_ll.h"
+#endif
 
 #include <stdio.h>
 
@@ -941,10 +944,17 @@ static int cmd_board(int argc, char **argv)
     uint8_t who = 0;
     bool who_ok = board_who_am_i(&who);
     printf("board: %s (%s), stored kind %d\n", board_name(), board_source_name(), (int) board_stored_kind());
+    uint8_t now = 0;
+    bool now_ok = accel_probe_id(&now);
     if (who_ok) {
-        printf("WHO_AM_I: 0x%02x\n", (unsigned) who);
+        printf("WHO_AM_I at boot: 0x%02x\n", (unsigned) who);
     } else {
-        printf("WHO_AM_I: read failed\n");
+        printf("WHO_AM_I at boot: read failed\n");
+    }
+    if (now_ok) {
+        printf("WHO_AM_I now: 0x%02x\n", (unsigned) now);
+    } else {
+        printf("WHO_AM_I now: read failed\n");
     }
     if (board_is_carrier()) {
         int det, s1, s2;
@@ -1133,6 +1143,18 @@ static int cmd_disptest(int argc, char **argv);
 #endif
 
 // Starts the USB-serial REPL task that waits for `setup <code>`.
+#if CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG
+// Bytes the host sent before the driver was installed sit in the RX FIFO with their interrupt
+// already cleared; the endpoint then NAKs every later packet until power-off. Discard them.
+static void console_usb_drain_stale_rx(void)
+{
+    uint8_t junk[64];
+    for (int i = 0; i < 8 && usb_serial_jtag_ll_rxfifo_data_available(); i++) {
+        usb_serial_jtag_ll_read_rxfifo(junk, sizeof(junk));
+    }
+}
+#endif
+
 static void start_setup_console(void)
 {
     esp_console_repl_t *repl = NULL;
@@ -1147,6 +1169,7 @@ static void start_setup_console(void)
     esp_console_dev_usb_serial_jtag_config_t usb_config =
         ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_usb_serial_jtag(&usb_config, &repl_config, &repl));
+    console_usb_drain_stale_rx();
 #else // carrier build (sdkconfig.carrier): UART0 -> CP2102N is the primary console
     esp_console_dev_uart_config_t uart_config = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_uart(&uart_config, &repl_config, &repl));
@@ -1200,6 +1223,13 @@ static void start_setup_console(void)
         .func = &cmd_disptest,
     };
     ESP_ERROR_CHECK(esp_console_cmd_register(&disptest_cmd));
+    const esp_console_cmd_t fuel_cmd = {
+        .command = "fuel",
+        .help = "fuel [quick|shutdown] -- carrier gauge: mV, percent, crate, charger state, raw IO levels",
+        .hint = NULL,
+        .func = &cmd_fuel,
+    };
+    ESP_ERROR_CHECK(esp_console_cmd_register(&fuel_cmd));
 #endif
 
     ESP_ERROR_CHECK(esp_console_start_repl(repl));
@@ -1942,6 +1972,7 @@ static void start_normal_console(void)
     esp_console_dev_usb_serial_jtag_config_t usb_config =
         ESP_CONSOLE_DEV_USB_SERIAL_JTAG_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_usb_serial_jtag(&usb_config, &repl_config, &repl));
+    console_usb_drain_stale_rx();
 #else // carrier build (sdkconfig.carrier): UART0 -> CP2102N is the primary console
     esp_console_dev_uart_config_t uart_config = ESP_CONSOLE_DEV_UART_CONFIG_DEFAULT();
     ESP_ERROR_CHECK(esp_console_new_repl_uart(&uart_config, &repl_config, &repl));
