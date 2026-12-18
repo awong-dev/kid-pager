@@ -11,7 +11,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 
 import requests
-from py_vapid import Vapid02
+from py_vapid import Vapid02, VapidException
 from pywebpush import WebPushException, webpush
 
 from app.store import push_subscriptions as subs_store
@@ -112,6 +112,10 @@ class WebPushSender:
     ) -> None:
         self._vapid = Vapid02.from_string(private_key)
         self._subject = subject
+        try:
+            self._vapid.sign({"sub": subject, "aud": "https://push.invalid"})
+        except VapidException as exc:
+            logger.error("web push: subject %r is unusable, every send will fail: %s", subject, exc)
         self._session = session
         self._base_url = (base_url or "").rstrip("/")
         self._moved_vapid: dict[str, Vapid02] = {}

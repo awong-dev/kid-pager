@@ -174,7 +174,7 @@ class Settings:
             webpush_vapid_public_key=(os.environ.get("WEBPUSH_VAPID_PUBLIC_KEY") or "").strip()
             or None,
             webpush_subject=(os.environ.get("WEBPUSH_SUBJECT") or "").strip()
-            or _https_or_none(os.environ.get("PUBLIC_BASE_URL")),
+            or _https_host_or_none(os.environ.get("PUBLIC_BASE_URL")),
             web_base_url=_https_or_none(os.environ.get("WEB_BASE_URL")),
             broker_mode=_broker_mode(os.environ.get("BROKER_MODE", "")),
             broker_mqtt_host=(os.environ.get("BROKER_MQTT_HOST") or "").strip() or "localhost",
@@ -262,6 +262,13 @@ def _broker_mode(raw: str) -> BrokerMode:
 def _https_or_none(raw: str | None) -> str | None:
     value = (raw or "").strip().rstrip("/")
     return value if value.startswith("https://") else None
+
+
+def _https_host_or_none(raw: str | None) -> str | None:
+    """`https://host` of an https URL: py_vapid refuses a VAPID `sub` with a port or a path."""
+    value = _https_or_none(raw)
+    host = urlsplit(value).hostname if value else None
+    return f"https://{host}" if host else None
 
 
 def _read_pem_file(path: str | None) -> str | None:

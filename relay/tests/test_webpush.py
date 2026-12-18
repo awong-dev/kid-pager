@@ -23,6 +23,7 @@ from py_vapid import Vapid02
 from app import alerts as alerts_module
 from app import homeinit, push_webpush
 from app.backends.webapp import WebappBackend, push_alert
+from app.config import Settings
 from app.main import create_app
 from app.store import bridge_outbox
 from app.store import bridges as bridges_store
@@ -421,3 +422,12 @@ def test_homeinit_generates_a_usable_vapid_pair_once(tmp_path: Path):
     assert derived == raw_pub
     assert homeinit.ensure_secrets(path) == first
     assert path.read_text().count(homeinit.VAPID_PRIVATE) == 1
+
+
+def test_default_subject_is_the_public_host_and_signs(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.delenv("WEBPUSH_SUBJECT", raising=False)
+    monkeypatch.setenv("PUBLIC_BASE_URL", "https://pager.example.org:8443/kid-pager")
+    subject = Settings.from_env().webpush_subject
+    assert subject == "https://pager.example.org"
+    # py_vapid raises on a subject with a port or a path
+    Vapid02.from_string(PRIVATE).sign({"sub": subject, "aud": "https://push.example"})
