@@ -43,6 +43,11 @@ export interface BatterySample {
   shakesAccepted?: number;
   shakesRejected?: number;
   shakePendingS?: number;
+  socRaw?: number;
+  crateMilli?: number;
+  chargeState?: number;
+  pings?: number;
+  resumes?: number;
 }
 
 export interface BatteryModel {
@@ -116,6 +121,70 @@ export function sampleMah(s: BatterySample, m: BatteryModel): number | null {
     m.fullRefresh_mAh * e.full +
     m.partialRefresh_mAh * e.partial
   );
+}
+
+/** Instantaneous current (mA, positive = discharging) from the gauge's own rate; null when absent. */
+export function gaugeMa(s: BatterySample, m: BatteryModel): number | null {
+  if (typeof s.crateMilli !== "number" || !isFinite(s.crateMilli)) return null;
+  const v = (-s.crateMilli / 1000 / 100) * m.capacityMah;
+  return v === 0 ? 0 : v;
+}
+
+/** Drain of `cur`'s window from the SOC drop since `prev`. Null unless both are on battery
+ * with gauge data and `cur` directly follows `prev` in the same session. Negative is kept. */
+export function measuredMah(prev: BatterySample, cur: BatterySample, m: BatteryModel): number | null {
+  if (typeof prev.socRaw !== "number" || typeof cur.socRaw !== "number") return null;
+  if (prev.chargeState !== 0 || cur.chargeState !== 0) return null;
+  if (prev.session === undefined || prev.session !== cur.session) return null;
+  if (prev.sq === undefined || cur.sq === undefined || cur.sq !== prev.sq + 1) return null;
+  return ((prev.socRaw - cur.socRaw) / 256 / 100) * m.capacityMah;
+}
+
+/** Average mA over a window from its measured mAh; null when the window has no length. */
+export function measuredAvgMa(mah: number, dtS: number | undefined): number | null {
+  return typeof dtS === "number" && dtS > 0 ? mah / (dtS / 3600) : null;
+}
+
+/** The predecessor of each sample (same session, sq - 1), whatever order `samples` is in. */
+function predecessors(samples: BatterySample[]): Map<BatterySample, BatterySample> {
+  const byKey = new Map<string, BatterySample>();
+  for (const s of samples) if (s.session !== undefined && s.sq !== undefined) byKey.set(`${s.session}|${s.sq}`, s);
+  const out = new Map<BatterySample, BatterySample>();
+  for (const s of samples) {
+    if (s.session === undefined || s.sq === undefined) continue;
+    const p = byKey.get(`${s.session}|${s.sq - 1}`);
+    if (p) out.set(s, p);
+  }
+  return out;
+}
+
+export interface GaugeSummary {
+  /** Windows with a measurement and a positive length. */
+  windows: number;
+  measuredMah: number;
+  /** Model estimate summed over the same windows. */
+  modelMah: number;
+  seconds: number;
+  /** Seconds covered by all counter samples in the period. */
+  periodS: number;
+}
+
+/** Measured vs model over the windows where the gauge gives a figure; null if there are none. */
+export function gaugeSummary(samples: BatterySample[], m: BatteryModel): GaugeSummary | null {
+  const pred = predecessors(samples);
+  const sum: GaugeSummary = { windows: 0, measuredMah: 0, modelMah: 0, seconds: 0, periodS: 0 };
+  for (const s of samples) {
+    if (s.hasBs) sum.periodS += n(s.dtS);
+    const p = pred.get(s);
+    if (!p || !s.hasBs || n(s.dtS) <= 0) continue;
+    const mah = measuredMah(p, s, m);
+    if (mah === null) continue;
+    sum.windows++;
+    sum.measuredMah += mah;
+    sum.modelMah += sampleMah(s, m) ?? 0;
+    sum.seconds += n(s.dtS);
+  }
+  return sum.windows > 0 ? sum : null;
 }
 
 export interface TermRow {
@@ -276,7 +345,7 @@ export function bucketAwake(samples: BatterySample[], unit: BucketUnit): AwakeBu
 }
 
 export const CSV_HEADER =
-  "ts,iso,session,sq,battMv,tempDc,minMv,rssi,mode,fw,img,rst,link,hasBs,dtS,sleepS,aw_timer,aw_attn,aw_hot,aw_ui,aw_modem,aw_fetch,sleeps,ext1,railS,rf_full,rf_partial,rf_upgraded,connects,md_off,md_search,md_gnss,radioEvents,shakesAccepted,shakesRejected,shakePendingS,model_mAh";
+  "ts,iso,session,sq,battMv,tempDc,minMv,rssi,mode,fw,img,rst,link,hasBs,dtS,sleepS,aw_timer,aw_attn,aw_hot,aw_ui,aw_modem,aw_fetch,sleeps,ext1,railS,rf_full,rf_partial,rf_upgraded,connects,md_off,md_search,md_gnss,radioEvents,shakesAccepted,shakesRejected,shakePendingS,socPct,crateMilli,chargeState,pings,resumes,gauge_mA,measured_mAh,model_mAh";
 
 function cell(v: string | number | boolean | undefined | null): string {
   if (v === undefined || v === null) return "";
@@ -287,8 +356,12 @@ function cell(v: string | number | boolean | undefined | null): string {
 
 export function toCsv(samples: BatterySample[], m: BatteryModel): string {
   const lines = [CSV_HEADER];
+  const pred = predecessors(samples);
   for (const s of samples) {
     const mah = sampleMah(s, m);
+    const g = gaugeMa(s, m);
+    const p = pred.get(s);
+    const meas = p ? measuredMah(p, s, m) : null;
     const row = [
       s.ts,
       new Date(s.ts * 1000).toISOString(),
@@ -302,6 +375,10 @@ export function toCsv(samples: BatterySample[], m: BatteryModel): string {
       s.modemS?.off, s.modemS?.search, s.modemS?.gnss,
       s.radioEvents,
       s.shakesAccepted, s.shakesRejected, s.shakePendingS,
+      s.socRaw === undefined ? undefined : (s.socRaw / 256).toFixed(3),
+      s.crateMilli, s.chargeState, s.pings, s.resumes,
+      g === null ? undefined : g.toFixed(1),
+      meas === null ? undefined : meas.toFixed(4),
       mah === null ? undefined : mah.toFixed(4),
     ];
     lines.push(row.map(cell).join(","));

@@ -11,6 +11,7 @@ import CardContent from "@mui/material/CardContent";
 import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 import Stack from "@mui/material/Stack";
+import Tooltip from "@mui/material/Tooltip";
 import Table from "@mui/material/Table";
 import TableBody from "@mui/material/TableBody";
 import TableCell from "@mui/material/TableCell";
@@ -28,6 +29,7 @@ import {
   USB_MV,
   formatTempDc,
   bucketAwake,
+  gaugeSummary,
   sampleMah,
   termBreakdown,
   toCsv,
@@ -145,6 +147,8 @@ export default function BatteryCard({ deviceId }: { deviceId: string }) {
     const perDay = (mah * 86400) / totals.dt;
     return { perDay, daysFromFull: perDay > 0 ? (model.capacityMah * model.usableFrac) / perDay : null };
   }, [model, withBs, totals.dt]);
+
+  const gauge = useMemo(() => (model ? gaugeSummary(samples, model) : null), [samples, model]);
 
   const rows = useMemo(() => (model ? termBreakdown(samples, model) : []), [samples, model]);
 
@@ -276,6 +280,22 @@ export default function BatteryCard({ deviceId }: { deviceId: string }) {
                       color={serverModel?.source === "fit" ? "success" : "warning"}
                     />
                   </Stack>
+
+                  {gauge && (
+                    <Tooltip title="Measured by the battery fuel gauge, which estimates charge from voltage. Short windows are noisy; read the total, not single samples.">
+                      <Typography variant="body2">
+                        Measured by fuel gauge: {gauge.measuredMah.toFixed(1)} mAh,{" "}
+                        {(gauge.measuredMah / (gauge.seconds / 3600)).toFixed(1)} mA avg over{" "}
+                        {fmtHours(gauge.seconds)} (model over the same windows:{" "}
+                        {(gauge.modelMah / (gauge.seconds / 3600)).toFixed(1)} mA, {gauge.modelMah.toFixed(1)} mAh)
+                        <br />
+                        <Typography variant="caption" color="text.secondary">
+                          Gauge covers {gauge.windows} windows, {fmtHours(gauge.seconds)} of{" "}
+                          {fmtHours(gauge.periodS)} with counters. Battery only, consecutive samples only.
+                        </Typography>
+                      </Typography>
+                    </Tooltip>
+                  )}
 
                   <TableContainer sx={responsiveTableSx([5])}>
                     <Table size="small">
