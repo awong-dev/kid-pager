@@ -55,6 +55,7 @@ typedef struct {
     bool more;    /* key 20; fetch response only */
     bool is_nudge; /* neither key 18 nor key 19 present */
     char nudge_url[BOOK_URL_MAX]; /* key 57; validated, only when is_nudge */
+    char sms_num[BOOK_REQ_PH_MAX]; /* key 81; "" = the owner has no bridge SMS number */
 } book_parsed_t;
 
 // `buf` must already be signature-verified. False if it is not a well-formed book.
@@ -81,6 +82,9 @@ uint32_t book_get_bv(void);
 
 // Default recipient alias (`d`); false if none.
 bool book_get_default_alias(char *out, size_t cap);
+
+// The owner's bridge SMS number as last sent with the book (E.164); false if none.
+bool book_get_sms_number(char *out, size_t cap);
 
 // Nickname, else book name, else the alias; truncates on a UTF-8 boundary.
 const char *book_display_name(const char *alias, char *buf, size_t n);

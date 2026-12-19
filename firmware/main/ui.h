@@ -43,6 +43,9 @@ void scr_lock_start_entry(void);
 extern const ui_screen_t g_scr_pick;
 extern const ui_screen_t g_scr_book;
 extern const ui_screen_t g_scr_archive;
+extern const ui_screen_t g_scr_chatset;
+/* Pushes the chat settings screen for `alias`; `newest_ts` is what "Archive chat" archives up to. */
+void scr_chatset_open(const char *alias, int64_t newest_ts);
 
 /* Home's visible (non-archived) peers in Home's order; returns the count (<= max). */
 int scr_home_visible_peers(char (*aliases)[17], int64_t *newest_ts, int max);
@@ -198,6 +201,16 @@ void ui_kb_i2c_reinit(void);
  * GFX_FONT_NORMAL. */
 gfx_font_t ui_text_size(void);
 void ui_toggle_text_size(void); /* power effect: one NVS write */
+
+/* What a new message does, stored in NVS ns "ui" key "alert". */
+typedef enum { UI_ALERT_BEEP = 0, UI_ALERT_VIBRATE = 1, UI_ALERT_NONE = 2, UI_ALERT_COUNT } ui_alert_t;
+ui_alert_t ui_alert_mode(void);
+/* Steps to the next mode this board can do (beep needs the piezo, vibrate the haptic driver) and
+ * returns it. Power effect: one NVS write. */
+ui_alert_t ui_alert_cycle(void);
+const char *ui_alert_name(ui_alert_t mode);
+/* Cycles the mode, plays the new one once as a sample and toasts its name. */
+void ui_alert_cycle_feedback(void);
 
 /* Writes local-time "HH:MM", or "--:--" when epoch_s == 0. `out` needs >= 6 bytes. */
 void ui_format_hhmm(int64_t epoch_s, char *out, size_t out_size);

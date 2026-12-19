@@ -36,6 +36,7 @@ typedef enum {
     MROW_INFO = 0, /* opens the Device info screen */
     MROW_RESYNC,
     MROW_TEXTSIZE,
+    MROW_ALERT,
     MROW_ROTATE,
     MROW_AIRPLANE, /* NVS net/airplane, takes effect at next boot */
     MROW_REBOOT,
@@ -333,6 +334,13 @@ static void device_on_key(input_key_t key)
         case MROW_TEXTSIZE:
             ui_toggle_text_size();
             break;
+        case MROW_ALERT:
+            if (board_has_piezo() || board_has_haptic()) {
+                ui_alert_cycle_feedback();
+            } else {
+                ui_show_toast("no buzzer on this board");
+            }
+            break;
         case MROW_ROTATE:
             // Power effect: one NVS write plus a ~2-4 s full panel refresh (disp_set_flip() does
             // not refresh by itself).
@@ -451,7 +459,7 @@ static void device_render_pw(void)
 
 // Info lines (not selectable) followed by the menu rows (selectable, in
 // device_row_t order), built each render into a static buffer.
-#define DEVICE_MAX_LINES 25
+#define DEVICE_MAX_LINES 32
 #define DEVICE_LINE_LEN 72
 #define DEVICE_VISIBLE_LINES 5
 
@@ -511,6 +519,13 @@ static void device_render_normal(void)
 #endif
     device_layout_refresh(switch_row);
 
+    // last info line, so it is on screen when Device opens
+    {
+        char num[BOOK_REQ_PH_MAX];
+        snprintf(lines[n], DEVICE_LINE_LEN, "bridge SMS %s", book_get_sms_number(num, sizeof(num)) ? num : "none");
+        selectable[n++] = false;
+    }
+
     int menu_start = n;
     if (s_row_switch) {
 #if DEVICE_MOVE
@@ -531,6 +546,8 @@ static void device_render_normal(void)
     selectable[n++] = true;
     snprintf(lines[n], DEVICE_LINE_LEN, "Text size: %s",
              ui_text_size() == GFX_FONT_LARGE ? "large" : "normal");
+    selectable[n++] = true;
+    snprintf(lines[n], DEVICE_LINE_LEN, "New message alert: %s", ui_alert_name(ui_alert_mode()));
     selectable[n++] = true;
     snprintf(lines[n], DEVICE_LINE_LEN, "Rotate display: %s", disp_get_flip() ? "on" : "off");
     selectable[n++] = true;

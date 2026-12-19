@@ -15,6 +15,9 @@
 #include "rail.h"
 #include "clockfmt.h"
 #include "fuel_fmt.h"
+#include "board.h"
+#include "buzzer.h"
+#include "haptic.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -118,6 +121,67 @@ static void load_text_size(void)
 }
 
 gfx_font_t ui_text_size(void) { return s_text_size; }
+
+#define UI_NVS_KEY_ALERT "alert"
+
+static ui_alert_t s_alert_mode = UI_ALERT_BEEP;
+
+static void load_alert_mode(void)
+{
+    nvs_handle_t h;
+    if (nvs_open(UI_NVS_NAMESPACE, NVS_READONLY, &h) != ESP_OK) {
+        return;
+    }
+    uint8_t v = 0;
+    if (nvs_get_u8(h, UI_NVS_KEY_ALERT, &v) == ESP_OK && v < UI_ALERT_COUNT) {
+        s_alert_mode = (ui_alert_t) v;
+    }
+    nvs_close(h);
+}
+
+ui_alert_t ui_alert_mode(void) { return s_alert_mode; }
+
+const char *ui_alert_name(ui_alert_t mode)
+{
+    switch (mode) {
+    case UI_ALERT_BEEP: return "beep";
+    case UI_ALERT_VIBRATE: return "vibrate";
+    default: return "none";
+    }
+}
+
+ui_alert_t ui_alert_cycle(void)
+{
+    ui_alert_t m = s_alert_mode;
+    for (int i = 0; i < UI_ALERT_COUNT; i++) {
+        m = (ui_alert_t) ((m + 1) % UI_ALERT_COUNT);
+        if ((m == UI_ALERT_BEEP && !board_has_piezo()) || (m == UI_ALERT_VIBRATE && !board_has_haptic())) {
+            continue;
+        }
+        break;
+    }
+    s_alert_mode = m;
+    nvs_handle_t h;
+    if (nvs_open(UI_NVS_NAMESPACE, NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_u8(h, UI_NVS_KEY_ALERT, (uint8_t) m);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+    return m;
+}
+
+void ui_alert_cycle_feedback(void)
+{
+    ui_alert_t m = ui_alert_cycle();
+    if (m == UI_ALERT_BEEP) {
+        buzzer_play(BUZZ_NEW_MSG);
+    } else if (m == UI_ALERT_VIBRATE) {
+        haptic_play(HAPTIC_NEW_MSG);
+    }
+    char t[24];
+    snprintf(t, sizeof(t), "alert: %s", ui_alert_name(m));
+    ui_show_toast(t);
+}
 
 void ui_toggle_text_size(void)
 {
@@ -864,6 +928,7 @@ bool ui_init(void)
     }
 #endif
     load_text_size();
+    load_alert_mode();
     s_depth = 0;
     ui_go_home(); // the stack exists even if disp_init() fails
     s_ui_init_result = disp_init();

@@ -735,7 +735,7 @@ request header, and a shared cache in front of the relay would otherwise serve o
 to another)*. The body is one CBOR map with integer keys (§10), signed per §14.7:
 
 ```
-{v:1, ts, kind:"book", bv, d?, c:[…], more?, n, sig}
+{v:1, ts, kind:"book", bv, d?, c:[…], more?, num?, n, sig}
 ```
 
 - `bv` is `bookVersion` when the response was built; it may be higher than the requested `bv`
@@ -745,6 +745,10 @@ to another)*. The body is one CBOR map with integer keys (§10), signed per §14
   (case-insensitive), ties by alias. `more: true` means the relay truncated `c[]` at 32. *(32 is
   the device's stored capacity and keeps the worst case near 2.8 kB, inside the device's 4096-byte
   HTTP body buffer, so an oversized book arrives truncated rather than failing on every retry.)*
+- `num` (key 81) is the owner's bridge SMS number (`users.smsNumber`, E.164), omitted when the owner
+  has none. The device stores it for display on its Device screen and clears its copy when a book
+  arrives without it; a `num` of 17 bytes or more is ignored. The relay bumps `bookVersion` whenever
+  the number is set, changed or cleared.
 - `n` echoes the request's `X-N`. There is no `id` and no `ack`: the response is not a down
   message and is never acked itself; the nudge is.
 - CBOR only; the endpoint offers no JSON form. A body over 4096 bytes is refused by the device.
@@ -1817,6 +1821,7 @@ Devices emit CBOR (§3) with this integer keymap. The relay accepts both JSON (t
 | 78 | `mv` | map | `/status` (server move, §5.1 — the device's move record; optional, CBOR only, §3.3) |
 | 79 | `brc` | uint, `1` | `/status` (bearer change, §5.1 — `cfg.br` capability gate, optional) |
 | 80 | `br` | map | `/status` (bearer change, §5.1 — the device's `cfg.br` request; optional, CBOR only) |
+| 81 | `num` | tstr, E.164 | §3.7 fetch response, and the full `/down` `book` when it fits (§3.7 — the owner's bridge SMS number, optional; display only) |
 
 *(`rst`, `stage` and `abn` take keys 53–55 because key 52 was already `xport` when they were added; key 52 is never reused.)*
 

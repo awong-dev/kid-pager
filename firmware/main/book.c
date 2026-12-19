@@ -48,6 +48,7 @@ bool book_name_valid(const char *name, size_t len)
 #define BK_P 19
 #define BK_MORE 20 /* fetch response only */
 #define BK_URL 57  /* nudge only */
+#define BK_NUM 81  /* the owner's bridge SMS number; absent = none */
 
 #define CONTACT_KEY_A 0
 #define CONTACT_KEY_N 1
@@ -278,6 +279,15 @@ bool book_parse(const uint8_t *buf, uint16_t len, bool sig_pair_present, book_pa
             out->nudge_url[slen] = '\0';
             break;
         }
+        case BK_NUM: {
+            const char *s;
+            size_t slen;
+            if (!cbor_r_tstr(&r, &s, &slen)) {
+                return false;
+            }
+            (void) copy_tstr(s, slen, out->sms_num, sizeof(out->sms_num)); // too long: left empty
+            break;
+        }
         default:
             if (!cbor_r_skip(&r)) {
                 return false;
@@ -408,6 +418,8 @@ _Static_assert(sizeof(book_blob_t) <= 4096, "book NVS blob exceeds the 4 KB budg
 
 // RAM cache, guarded by s_lock/s_unlock
 static book_blob_t s_book;
+// Kept in its own NVS string ("num") so the blob layout, and the nicknames in it, stay as they are.
+static char s_sms_num[BOOK_REQ_PH_MAX];
 
 static void book_defaults(book_blob_t *b)
 {
@@ -429,7 +441,49 @@ static void load_from_nvs(void)
         tmp.layout == BOOK_BLOB_VERSION) {
         s_book = tmp;
     }
+    size_t nlen = sizeof(s_sms_num);
+    if (nvs_get_str(h, "num", s_sms_num, &nlen) != ESP_OK) {
+        s_sms_num[0] = '\0';
+    }
     nvs_close(h);
+}
+
+// Power effect: one small NVS write, only when the number changed.
+static void store_sms_number(const char *num)
+{
+    s_lock();
+    bool changed = strcmp(s_sms_num, num) != 0;
+    if (changed) {
+        strncpy(s_sms_num, num, sizeof(s_sms_num) - 1);
+        s_sms_num[sizeof(s_sms_num) - 1] = '\0';
+    }
+    s_unlock();
+    if (!changed) {
+        return;
+    }
+    nvs_handle_t h;
+    if (nvs_open(BOOK_NS, NVS_READWRITE, &h) != ESP_OK) {
+        return;
+    }
+    if (num[0] != '\0') {
+        nvs_set_str(h, "num", num);
+    } else {
+        nvs_erase_key(h, "num");
+    }
+    nvs_commit(h);
+    nvs_close(h);
+}
+
+bool book_get_sms_number(char *out, size_t cap)
+{
+    if (cap == 0) {
+        return false;
+    }
+    s_lock();
+    strncpy(out, s_sms_num, cap - 1);
+    out[cap - 1] = '\0';
+    s_unlock();
+    return out[0] != '\0';
 }
 
 // Snapshot under the lock, write with the lock released. Power effect: one NVS write (~1.25 kB).
@@ -604,6 +658,7 @@ static void apply_parsed_book(const book_parsed_t *parsed)
     s_unlock();
 
     persist_snapshot(); // unlocked flash write
+    store_sms_number(parsed->sms_num);
 
     ESP_LOGI(TAG, "book applied: bv=%u contacts=%u requests=%u", (unsigned) parsed->bv,
              (unsigned) parsed->n_contacts, (unsigned) parsed->n_requests);

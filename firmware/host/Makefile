@@ -30,7 +30,7 @@ endif
 MAIN_SRC := ../main
 BUILD := build
 
-TESTS := test_cbor test_auth test_setup test_input test_msg test_lock test_loc test_cafetch test_catrust test_cfg test_sms test_carrier test_chat_layout test_home_list test_archive test_coverage test_net_connect_guard test_net_probe_guard test_resub_verdict test_publish_quiet test_accel_rate test_bookpull test_clock test_disp_flip test_otapipe test_ota test_astpart test_gfx_assets test_battstat test_refreshpol test_temp test_devinfo test_tunes test_fuel test_pubconfirm test_rcpt test_ident test_move test_move_svc test_move_svc_off test_bearer_try test_bearer_try_svc
+TESTS := test_cbor test_auth test_setup test_input test_msg test_lock test_loc test_cafetch test_catrust test_cfg test_sms test_carrier test_chat_layout test_home_list test_archive test_chatmute test_coverage test_net_connect_guard test_net_probe_guard test_resub_verdict test_publish_quiet test_accel_rate test_bookpull test_clock test_disp_flip test_otapipe test_ota test_astpart test_gfx_assets test_battstat test_refreshpol test_temp test_devinfo test_tunes test_fuel test_pubconfirm test_rcpt test_ident test_move test_move_svc test_move_svc_off test_bearer_try test_bearer_try_svc
 TEST_BINS := $(TESTS:%=$(BUILD)/%)
 
 # Asset image for render_png (built by tools/mkassets.py).
@@ -255,6 +255,15 @@ $(BUILD)/test_archive.o: test_archive.c $(MAIN_SRC)/archive.h | $(BUILD)
 
 $(BUILD)/test_archive: $(BUILD)/archive.o $(BUILD)/test_archive.o
 	$(CC) $(CFLAGS) -o $@ $(BUILD)/archive.o $(BUILD)/test_archive.o
+
+$(BUILD)/chatmute.o: $(MAIN_SRC)/chatmute.c $(MAIN_SRC)/chatmute.h | $(BUILD)
+	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(MAIN_SRC)/chatmute.c
+
+$(BUILD)/test_chatmute.o: test_chatmute.c $(MAIN_SRC)/chatmute.h | $(BUILD)
+	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ test_chatmute.c
+
+$(BUILD)/test_chatmute: $(BUILD)/chatmute.o $(BUILD)/test_chatmute.o
+	$(CC) $(CFLAGS) -o $@ $(BUILD)/chatmute.o $(BUILD)/test_chatmute.o
 
 # carrier.c's bearer-choice accessors read and write NVS, so it builds against the stubs and links the fake.
 $(BUILD)/carrier.o: $(MAIN_SRC)/carrier.c $(MAIN_SRC)/carrier.h idf_stub/nvs.h | $(BUILD)

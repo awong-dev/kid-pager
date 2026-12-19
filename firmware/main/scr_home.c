@@ -125,7 +125,9 @@ int home_body_clip(const uint8_t *adv, int n, int avail_px, int marker_px, bool 
 #ifdef ESP_PLATFORM
 
 #include "ui.h"
+#include "board.h"
 #include "book.h"
+#include "frontlight.h"
 #include "lock.h"
 
 #include <stdio.h>
@@ -140,6 +142,7 @@ typedef enum {
 } home_fixed_row_t;
 
 static int s_sel = 0;
+static bool s_help = false; /* the hotkey list is drawn instead of the chat list */
 
 static msg_t s_msg_scratch[MSG_THREAD_DEPTH];
 // Larger than the visible cap: archived peers take slots before filtering.
@@ -222,12 +225,57 @@ static void home_on_event(ui_evt_t evt)
     if (evt != UI_EVT_ENTER) {
         return;
     }
+    s_help = false;
     refresh_peers();
     clamp_sel();
 }
 
+// Letters on Home are hotkeys, either case; composing starts inside a chat.
+static void home_hotkey(char ch)
+{
+    if (ch >= 'A' && ch <= 'Z') {
+        ch = (char) (ch - 'A' + 'a');
+    }
+    switch (ch) {
+    case 'h':
+        s_help = true;
+        break;
+    case 's':
+        if (s_sel < s_peer_count) {
+            scr_chatset_open(s_peers[s_sel].alias, s_peers[s_sel].ts);
+        } else {
+            ui_show_toast("select a chat first");
+        }
+        break;
+    case 'd':
+        ui_push(&g_scr_device);
+        break;
+    case 'm':
+        if (board_has_piezo() || board_has_haptic()) {
+            ui_alert_cycle_feedback();
+        } else {
+            ui_show_toast("no buzzer on this board");
+        }
+        break;
+    case 'l':
+        if (board_has_frontlight()) {
+            frontlight_toggle(); // power effect: LED on = tens of mA until toggled or idle-off
+        } else {
+            ui_show_toast("no light on this board");
+        }
+        break;
+    default:
+        ui_show_toast("h=help");
+        break;
+    }
+}
+
 static void home_on_key(input_key_t key)
 {
+    if (s_help) {
+        s_help = false; // any key closes the list and does nothing else
+        return;
+    }
     refresh_peers();
     clamp_sel();
     int rc = row_count();
@@ -274,11 +322,7 @@ static void home_on_key(input_key_t key)
         }
         break;
     case INPUT_KEY_CHAR:
-        // typing opens the newest chat (or the default peer) and passes the key on
-        scr_chat_open_peer(s_peer_count > 0 ? s_peers[0].alias : NULL);
-        if (g_scr_chat.on_key) {
-            g_scr_chat.on_key(key);
-        }
+        home_hotkey(key.ch);
         break;
     default:
         break;
@@ -334,9 +378,33 @@ typedef struct {
 // (UI_FOOTER_Y - (UI_BODY_TOP + 2)) / UI_ROW_H = 93 / 16, floored
 #define HOME_VISIBLE_ROWS 5
 
+static void home_render_help(void)
+{
+    const int sz = GFX_FONT_NORMAL;
+    char alert[40];
+    snprintf(alert, sizeof(alert), "m  mute: beep/vibrate/none (%s)", ui_alert_name(ui_alert_mode()));
+    const char *rows[HOME_VISIBLE_ROWS] = {
+        "s  settings for the selected chat",
+        "d  device",
+        alert,
+        "l  light on/off",
+        "h  this list",
+    };
+    int y = UI_BODY_TOP + 2;
+    for (int i = 0; i < HOME_VISIBLE_ROWS; i++) {
+        gfx_text(0, y, sz, rows[i]);
+        y = ui_row_advance(y, false);
+    }
+    gfx_text(0, UI_FOOTER_Y, sz, "any key to close");
+}
+
 static void home_render(void)
 {
     const int sz = GFX_FONT_NORMAL; // ignores the body text-size setting
+    if (s_help) {
+        home_render_help();
+        return;
+    }
     refresh_peers();
     clamp_sel();
 
@@ -464,7 +532,7 @@ static void home_render(void)
         y = ui_row_advance(y, ln->kind == HLINE_SEP);
     }
 
-    gfx_text(0, UI_FOOTER_Y, sz, "up/down move  enter open  hold=home");
+    gfx_text(0, UI_FOOTER_Y, sz, "up/down move  enter open  h=help");
 }
 
 const ui_screen_t g_scr_home = {

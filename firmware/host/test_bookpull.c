@@ -394,10 +394,42 @@ static void test_oversize_body_4096_plus_1(void)
           "a %d-byte body (CAFETCH_BODY_MAX+1) must be refused as oversize", CAFETCH_BODY_MAX + 1);
 }
 
+static void book_num_fixture(cbor_w_t *w, uint8_t *buf, size_t cap, const char *num)
+{
+    cbor_w_init(w, buf, cap);
+    cbor_w_map(w, num ? 4 : 3);
+    cbor_w_tstr(w, 6, "book", 4);
+    cbor_w_uint(w, 14, 7);
+    cbor_w_array(w, 18, 0);
+    if (num) {
+        cbor_w_tstr(w, 81, num, strlen(num));
+    }
+}
+
+static void test_book_sms_number(void)
+{
+    uint8_t buf[128];
+    cbor_w_t w;
+    book_parsed_t p;
+
+    book_num_fixture(&w, buf, sizeof(buf), "+12065550100");
+    CHECK(!w.err && book_parse(buf, (uint16_t) w.len, false, &p), "a book with num must parse");
+    CHECK(strcmp(p.sms_num, "+12065550100") == 0, "num not decoded: %s", p.sms_num);
+
+    book_num_fixture(&w, buf, sizeof(buf), NULL);
+    CHECK(!w.err && book_parse(buf, (uint16_t) w.len, false, &p), "a book without num must parse");
+    CHECK(p.sms_num[0] == '\0', "no num key -> empty");
+
+    book_num_fixture(&w, buf, sizeof(buf), "+1234567890123456789");
+    CHECK(!w.err && book_parse(buf, (uint16_t) w.len, false, &p), "an over-long num must not reject the book");
+    CHECK(p.sms_num[0] == '\0', "over-long num -> empty");
+}
+
 int main(void)
 {
     test_nudge_parse_bv_url_no_c_p();
     test_book_with_c_is_not_a_nudge();
+    test_book_sms_number();
     test_book_contact_type_fed();
     test_nudge_missing_or_bad_url_is_malformed();
     test_rule1();

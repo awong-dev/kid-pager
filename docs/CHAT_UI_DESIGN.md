@@ -81,7 +81,9 @@ A `/up` kind `grp_req` (PROTOCOL.md §3.1/§3.2). Deferred with decision 1.
 - menu rows: `New message`, `New group`, `Address book`, `Device`, `Lock now`;
 - no peers: one row `(no chats yet)`;
 - footer hint at y=112; toast at y=98 (clears rows 96..110) so it never overlaps the footer;
-- typing a letter on Home still jumps into the newest chat's composer.
+- letters on Home are hotkeys, either case: `h` lists them, `s` opens the selected chat's settings
+  (`scr_chatset.c`: notifications on/off, archive), `d` opens Device, `m` steps the new-message alert
+  through beep, vibrate and none, `l` toggles the front light. Composing starts inside a chat.
 
 **Chat (`scr_chat.c`).** Takes a peer alias. Header: `[alias]` (nickname if set), or `[alias] ·
 group` for `t:"grp"`. Rows come from `msg_iter_peer(alias, …)`; the author column uses `sndr` for group

@@ -36,6 +36,7 @@
 #include "move.h"
 
 #include "archive.h"
+#include "chatmute.h"
 #include "book.h"
 #include "ota.h"
 #include "cafetch.h"
@@ -1069,6 +1070,11 @@ static void service_render_pending(void)
     s_render_pending.pending = false;
     rtc_unlock();
 
+    // The status bar is redrawn with the message: give it a current percent (carrier gauge, ~1 ms I2C,
+    // at most once per 10 s).
+    if (board_has_fuel_gauge()) {
+        refresh_batt_mv();
+    }
     bool displayed = ui_incoming(p.from, p.was_asleep);
     if (displayed) {
         // `shown` only after the refresh completes (docs/PROTOCOL.md §4). ui_incoming() shows the whole
@@ -1431,21 +1437,24 @@ void modes_debug_sleeptest_report(void)
 }
 #endif // PAGER_DEBUG_NO_LIGHT_SLEEP
 
-// Carrier new-message alert (buzzer + haptic): set on the modem event task, serviced on the modes
+// Carrier new-message alert (buzzer or haptic, per ui_alert_mode()): set on the modem event task, serviced on the modes
 // loop task next to service_render_pending(). Fires whether or not the device is locked.
 static bool s_alert_pending = false;
 
-// Modes loop task. Power effect: powers the rail (CardKB/haptic/panel) if it was off, a ~150 ms piezo
-// chirp and two haptic clicks; nothing on the breadboard.
+// Modes loop task. Power effect: powers the rail (CardKB/haptic/panel) if it was off, then a ~150 ms piezo
+// chirp or two haptic clicks; nothing on the breadboard or with the alert set to none.
 static bool s_haptic_pending = false; // modes loop task only: haptic waits for the kbd/rail boot guard
 
 static void service_alert_pending(void)
 {
-    if (__atomic_exchange_n(&s_alert_pending, false, __ATOMIC_ACQ_REL) &&
-        (board_has_piezo() || board_has_haptic())) {
+    const bool beep = ui_alert_mode() == UI_ALERT_BEEP && board_has_piezo();
+    const bool vibrate = ui_alert_mode() == UI_ALERT_VIBRATE && board_has_haptic();
+    if (__atomic_exchange_n(&s_alert_pending, false, __ATOMIC_ACQ_REL) && (beep || vibrate)) {
         ui_ensure_powered();
-        buzzer_play(BUZZ_NEW_MSG); // buzzer plays at once
-        s_haptic_pending = board_has_haptic();
+        if (beep) {
+            buzzer_play(BUZZ_NEW_MSG); // buzzer plays at once
+        }
+        s_haptic_pending = vibrate;
     }
     if (s_haptic_pending) {
         if (!rail_is_on()) {
@@ -1459,7 +1468,10 @@ static void service_alert_pending(void)
 
 void modes_alert_incoming(const char *id, const char *from)
 {
-    __atomic_store_n(&s_alert_pending, true, __ATOMIC_RELEASE);
+    // A chat with notifications off still wakes the screen; it only stays quiet.
+    if (!chatmute_is_muted(from)) {
+        __atomic_store_n(&s_alert_pending, true, __ATOMIC_RELEASE);
+    }
     // Captured before set_mode() flips it; unlocked read of g_rtc.mode.
     bool was_asleep = (g_rtc.mode == (uint8_t) PAGER_MODE_SLEEP);
     set_mode(PAGER_MODE_ACTIVE, MODE_REASON_INCOMING_MSG);
@@ -1891,6 +1903,7 @@ void modes_boot(void)
     book_bind(&g_rtc.auth, rtc_lock, rtc_unlock, rtc_save, on_auth_epoch_wrap);
     book_init();
     archive_init(); // device-local archive table, one NVS read; no modem/sleep effect
+    chatmute_init(); // device-local muted-chat table, one NVS read
 
     // Must run before net_set_msg_cb(): a nudge could arrive as soon as MQTT subscribes.
     bookpull_bind(rtc_lock, rtc_unlock);
