@@ -2021,6 +2021,8 @@ static bool attentive_service(void)
     return attentive;
 }
 
+static int64_t s_it_slept_us = 0; // time the current loop iteration spent inside net_sleep()
+
 // Highest-priority reason this iteration stayed awake, for awake-time attribution (fetch > modem >
 // ui > hot > attn > timer). Pure reads.
 static bs_cause_t loop_cause(bool attentive, bool btn_busy, bool btn_stuck, bool ui_awake)
@@ -2058,6 +2060,20 @@ void modes_run(void)
     watchdog_loop_begin();
     for (;;) {
         watchdog_kick(WD_LOOP_TOP);
+        {
+            // Names an iteration that blocked >= 10 s outside net_sleep(); the "without sleeping" log
+            // below only sees skip_sleep stretches.
+            static int64_t s_it_t0_us = 0;
+            int64_t it_now_us = esp_timer_get_time();
+            int64_t aw_ms = (it_now_us - s_it_t0_us - s_it_slept_us) / 1000;
+            if (s_it_t0_us != 0 && aw_ms >= 10000) {
+                net_pager_counters_t pc = net_get_pager_counters();
+                ESP_LOGW(TAG, "long awake iteration: %lld ms, stalled cmd \"%.24s\" %u ms", (long long) aw_ms,
+                         pc.stall_cmd, (unsigned) pc.stall_elapsed_ms);
+            }
+            s_it_t0_us = it_now_us;
+            s_it_slept_us = 0;
+        }
         battstat_tick(s_mqtt_link_counter, net_airplane() || s_coverage_owns_radio); // charge the previous iteration
         uint32_t interval_ms = (g_rtc.mode == (uint8_t) PAGER_MODE_ACTIVE)
                                     ? PAGER_WAKE_INTERVAL_ACTIVE_MS
@@ -2231,7 +2247,8 @@ void modes_run(void)
                 input_arm_awake();
                 continue;
             }
-            battstat_note_sleep(esp_timer_get_time() - bs_t0); // time inside light sleep, for `bs.sl`
+            s_it_slept_us = esp_timer_get_time() - bs_t0;
+            battstat_note_sleep(s_it_slept_us); // time inside light sleep, for `bs.sl`
             // Wake path: the rail comes up here only for real input (an ext1 wake), or lazily via
             // ui_ensure_powered() when a render needs it; a timer wake with nothing to draw leaves it off.
             // wake_is_ext1: any ext1 wake (button or LIS3DH): short yield, no probe wait. wake_is_button:

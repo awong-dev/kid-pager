@@ -192,6 +192,14 @@ static void test_request_build(void)
           "headers mismatch: %s", hdrs);
 }
 
+static void test_retry_gap(void)
+{
+    CHECK(bookpull_retry_gap_s(0) == 60 && bookpull_retry_gap_s(2) == 60, "the first round keeps the 60 s spacing");
+    CHECK(bookpull_retry_gap_s(3) == 900, "after one failed round: 15 min");
+    CHECK(bookpull_retry_gap_s(4) == 3600, "then 1 h");
+    CHECK(bookpull_retry_gap_s(5) == 14400 && bookpull_retry_gap_s(255) == 14400, "then 4 h, capped");
+}
+
 static void test_should_requeue(void)
 {
     uint8_t f;
@@ -436,6 +444,7 @@ int main(void)
     test_request_build();
     test_classify_http();
     test_should_requeue();
+    test_retry_gap();
     test_response_valid_applies();
     test_response_wrong_n_rejected();
     test_response_bad_tag_rejected();

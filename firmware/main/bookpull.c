@@ -74,6 +74,18 @@ bool bookpull_should_requeue(bookpull_http_outcome_t outcome, uint8_t failures)
     }
 }
 
+uint32_t bookpull_retry_gap_s(uint8_t streak)
+{
+    if (streak < BOOKPULL_SELF_RETRY_MAX) {
+        return 60;
+    }
+    switch (streak - BOOKPULL_SELF_RETRY_MAX) {
+    case 0: return 15 * 60;
+    case 1: return 60 * 60;
+    default: return 4 * 60 * 60;
+    }
+}
+
 #ifdef ESP_PLATFORM
 
 #include "auth.h"
@@ -87,7 +99,6 @@ bool bookpull_should_requeue(bookpull_http_outcome_t outcome, uint8_t failures)
 
 static const char *TAG = "bookpull";
 
-#define BOOKPULL_RETRY_MIN_US ((int64_t) 60 * 1000000) /* §3.7/§14.7: at most once per 60 s */
 #define BOOKPULL_REQUEST_TOPIC "GET /api/device/book"  /* §14.7 */
 #define BOOKPULL_RESPONSE_LABEL "/api/device/book"     /* §14.7 response signature label */
 
@@ -121,6 +132,9 @@ static uint64_t s_fetch_n = 0;
 static int64_t s_fetch_started_us = 0;
 static bool s_fetch_mqtt_before = false; // net_get_mqtt_status() at start_fetch()
 static uint8_t s_fail_count = 0; // since the last nudge arrival; saturates at 255
+// Failed attempts since the last applied book. A re-published nudge does not reset it, so a fetch that
+// keeps failing is spaced by bookpull_retry_gap_s() however often the relay nudges.
+static uint8_t s_fail_streak = 0;
 static bool s_retry_409_once = false; // §14.7: 409 -> retry once, immediately, with a fresh n
 static int64_t s_last_attempt_us = 0; // 0 = never this boot
 
@@ -263,8 +277,8 @@ static void service_idle(void)
     }
 
     int64_t now = esp_timer_get_time();
-    bool due =
-        s_retry_409_once || s_last_attempt_us == 0 || (now - s_last_attempt_us) >= BOOKPULL_RETRY_MIN_US;
+    bool due = s_retry_409_once || s_last_attempt_us == 0 ||
+               (now - s_last_attempt_us) >= (int64_t) bookpull_retry_gap_s(s_fail_streak) * 1000000;
     if (!due) {
         return; // cooling down; stays pending
     }
@@ -307,12 +321,18 @@ static void finish_attempt(int http_status, size_t body_len)
 
     if (applied) {
         s_fail_count = 0;
+        s_fail_streak = 0;
         msg_mark_shown(s_fetch_id);
     } else {
         bool counted = (outcome == BOOKPULL_HTTP_APPLY || outcome == BOOKPULL_HTTP_RETRY_LATER);
         if (counted && s_fail_count < 255) {
             s_fail_count++;
         }
+        if (outcome != BOOKPULL_HTTP_RETRY_NOW && s_fail_streak < 255) {
+            s_fail_streak++;
+        }
+        ESP_LOGI(TAG, "book fetch failed (%u in a row): next attempt no sooner than %u s from its start",
+                 (unsigned) s_fail_streak, (unsigned) bookpull_retry_gap_s(s_fail_streak));
         if (bookpull_should_requeue(outcome, s_fail_count)) {
             if (outcome == BOOKPULL_HTTP_RETRY_NOW) {
                 s_retry_409_once = true; // §14.7: 409 -> retry once, immediately, with a fresh n

@@ -370,3 +370,11 @@ stock parser dropped the first line, so a caller could not tie a PUBACK to its p
 the id in the command's response: a new response type `WALTER_MODEM_RSP_DATA_TYPE_MQTT_PUBLISH`
 and a new `WalterModemRspData` member `mqttPublishMid`, readable after `mqttPublish()` returns
 true. The existing `WALTER_MODEM_MQTT_EVENT_PUBLISHED` event carries the same `mid`.
+
+## 1.26 `mqttConnect()` uses the 10 s x 2 MQTT command budget (`src/proto/WalterMQTT.cpp`)
+
+1.13 left `AT+SQNSMQTTCONNECT` on the library default of 30 s x 3, so a modem that withholds the
+`OK` blocks the caller for 90 s with the host awake.
+
+**Fix**: `mqttConnect()` passes `PAGER_MQTT_CMD_ATTEMPTS` and `PAGER_MQTT_CMD_TIMEOUT_TICKS` to
+`_runCmd` like the other MQTT commands. The `OK` is immediate; the connect result is a URC.

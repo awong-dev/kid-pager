@@ -1047,6 +1047,7 @@ extern "C" bool net_session_up(void)
     if (net_airplane()) {
         return false;
     }
+    battstat_raise(BS_MODEM); // the config/connect AT round trips block this iteration
     return s_xport_ops->up();
 }
 
@@ -1055,6 +1056,7 @@ extern "C" void net_session_down(void)
     if (net_airplane()) {
         return;
     }
+    battstat_raise(BS_MODEM);
     s_xport_ops->down();
 }
 
@@ -1222,7 +1224,9 @@ extern "C" bool net_check(void)
     }
     // Power effect: one AT round trip, no RRC. "Responsive" only: being out of coverage is not a modem
     // fault and must not lead to a modem reset.
-    if (!WalterModem::checkComm()) {
+    battstat_raise(BS_MODEM);
+    // One 5 s attempt: run_modem_health_check() retries.
+    if (!WalterModem::checkComm(NULL, NULL, NULL, 1, pdMS_TO_TICKS(5000))) {
         return false;
     }
     note_registration(net_is_attached());

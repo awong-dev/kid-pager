@@ -100,9 +100,11 @@ bool WalterModem::mqttConnect(const char* hostname, uint16_t port, uint16_t keep
     _mqttTopics[i].free = true;
   }
 
+  // PAGER PATCH: 1.26 -- 10s x 2 attempts like the other MQTT commands; CONNECTED arrives as a URC.
   _runCmd(
       arr("AT+SQNSMQTTCONNECT=0,", _atStr(hostname), ",", _atNum(port), ",", _atNum(keep_alive)),
-      "OK", rsp, cb, args);
+      "OK", rsp, cb, args, NULL, NULL, WALTER_MODEM_CMD_TYPE_TX_WAIT, NULL, 0, NULL,
+      PAGER_MQTT_CMD_ATTEMPTS, PAGER_MQTT_CMD_TIMEOUT_TICKS);
   _returnAfterReply();
 }
 

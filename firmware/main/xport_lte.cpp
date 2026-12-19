@@ -10,6 +10,7 @@
 #include "net_connect_guard.h"
 #include "publish_quiet.h"
 #include "resub_verdict.h"
+#include "battstat.h"
 
 #include "WalterModem.h"
 
@@ -417,6 +418,7 @@ static bool lte_session_up(void)
 static void lte_session_down(void)
 {
     // recovery path only, never on a timer
+    battstat_raise(BS_MODEM); // the disconnect can block up to 2 x 10 s
     WalterModem::mqttDisconnect();
     s_mqtt_connected = false;
     net_connect_guard_clear(&s_connect_guard); // no connect is in flight once torn down
@@ -531,6 +533,7 @@ static void lte_service_session(void)
         return;
     }
     if (resub_verdict == RESUB_VERDICT_RETRY) {
+        battstat_raise(BS_MODEM);
         s_resub_first_swallowed = s_resub_first_swallowed + 1; // volatile: avoid deprecated ++ (C++20)
         char cmd[32 + sizeof(s_down_topic)];
         snprintf(cmd, sizeof(cmd), "AT+SQNSMQTTSUBSCRIBE=0,\"%s\",1", s_down_topic);
@@ -582,6 +585,7 @@ static void lte_service_session(void)
     // is already in the vendor's local table.
     char cmd[32 + sizeof(s_down_topic)];
     snprintf(cmd, sizeof(cmd), "AT+SQNSMQTTSUBSCRIBE=0,\"%s\",1", s_down_topic);
+    battstat_raise(BS_MODEM);
     if (!WalterModem::sendCmd(cmd, "OK", NULL, NULL, NULL, PAGER_LIVENESS_SENDCMD_ATTEMPTS,
                               pdMS_TO_TICKS(PAGER_LIVENESS_SENDCMD_TIMEOUT_MS))) {
         ESP_LOGI(TAG, "liveness ping: re-SUBSCRIBE could not be sent (idle %llds)%s",

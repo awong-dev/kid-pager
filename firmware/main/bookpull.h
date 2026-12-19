@@ -40,6 +40,10 @@ bookpull_http_outcome_t bookpull_classify_http(int http_status);
 // True if the nudge should be re-queued: 409 always, DROP never, others while failures < max.
 bool bookpull_should_requeue(bookpull_http_outcome_t outcome, uint8_t failures);
 
+/* Minimum seconds between attempt starts after `streak` failed attempts in a row: 60 for the first
+ * BOOKPULL_SELF_RETRY_MAX, then 15 min, 1 h and 4 h from there on. */
+uint32_t bookpull_retry_gap_s(uint8_t streak);
+
 #ifdef ESP_PLATFORM
 
 typedef void (*bookpull_lock_fn)(void);
