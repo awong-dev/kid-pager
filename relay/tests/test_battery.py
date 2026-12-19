@@ -74,6 +74,28 @@ def test_status_with_bs_writes_every_field(ingest, dev):
     assert d["fw"] == "0.1.0" and d["link"] == 2 and "createdAt" in d and d["ts"] > 0
 
 
+def test_fuel_gauge_and_counters_stored(ingest, dev):
+    bs = {**BS, "soc": 25600, "cr": -1500, "chg": 0, "pg": 4, "rs": 2}
+    _send(ingest, dev, _status(bs=bs), 1)
+    d = _docs()[0].to_dict()
+    assert d["hasBs"] is True
+    assert d["socRaw"] == 25600 and d["crateMilli"] == -1500 and d["chargeState"] == 0
+    assert d["pings"] == 4 and d["resumes"] == 2
+
+
+def test_status_without_new_bs_keys_still_stored(ingest, dev):
+    _send(ingest, dev, _status(bs=BS), 1)
+    d = _docs()[0].to_dict()
+    assert d["hasBs"] is True and d["radioEvents"] == 13
+    for k in ("socRaw", "crateMilli", "chargeState", "pings", "resumes"):
+        assert k not in d
+
+
+def test_bad_charge_state_drops_bs(ingest, dev):
+    _send(ingest, dev, _status(bs={**BS, "soc": 100, "chg": 3}), 1)
+    assert _docs()[0].to_dict()["hasBs"] is False
+
+
 def test_same_status_twice_is_one_doc(ingest, dev):
     _send(ingest, dev, _status(bs=BS), 1)
     _send(ingest, dev, _status(bs={**BS, "dt": 3700}), 2)

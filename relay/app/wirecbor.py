@@ -129,6 +129,7 @@ BS_KEYMAP: dict[str, int] = {
     "sq": 0, "dt": 1, "sl": 2, "aw": 3, "ns": 4, "x1": 5,
     "rl": 6, "rf": 7, "mvn": 8, "cn": 9, "md": 10, "re": 11,
     "sa": 12, "sr": 13, "sp": 14,
+    "soc": 15, "cr": 16, "chg": 17, "pg": 18, "rs": 19,
 }  # fmt: skip
 _REVERSE_BS: dict[int, str] = {v: k for k, v in BS_KEYMAP.items()}
 CONTACT_KEYMAP: dict[str, int] = {"a": 0, "n": 1, "t": 2}

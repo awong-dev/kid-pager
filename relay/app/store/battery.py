@@ -39,6 +39,14 @@ class BattStats(BaseModel):
     sa: U32 | None = None
     sr: U32 | None = None
     sp: U32 | None = None
+    # Fuel gauge (optional, only when the read succeeded): SOC raw in 1/256 %, CRATE in 0.001 %/h
+    # (negative = discharging), charger state 0 battery / 1 charging / 2 charged.
+    soc: U32 | None = None
+    cr: int | None = Field(None, strict=True, ge=-(2**31), le=2**31 - 1)
+    chg: int | None = Field(None, strict=True, ge=0, le=2)
+    # Liveness pings sent and silent MQTT session resumes in this window (optional).
+    pg: U32 | None = None
+    rs: U32 | None = None
 
 
 def parse_bs(raw: Any, device_id: str = "?") -> BattStats | None:
@@ -93,6 +101,11 @@ def add_sample(
             shakesAccepted=bs.sa,
             shakesRejected=bs.sr,
             shakePendingS=bs.sp,
+            socRaw=bs.soc,
+            crateMilli=bs.cr,
+            chargeState=bs.chg,
+            pings=bs.pg,
+            resumes=bs.rs,
         )
     doc = {k: v for k, v in doc.items() if v is not None}
     col = _battery(device_id)
