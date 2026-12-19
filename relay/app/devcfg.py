@@ -117,6 +117,11 @@ def _contact_type_hint(uid: str) -> str:
     return "web"
 
 
+def _owner_sms_number(owner_uid: str) -> str | None:
+    owner = users_store.get_user(owner_uid)
+    return (owner.smsNumber or None) if owner is not None else None
+
+
 def _fed_type(device: devices_store.Device) -> str:
     """`fed` once the pager has reported `mb` (it understands receipts), else `web`."""
     return "fed" if device.status.mb is not None else "web"
@@ -223,6 +228,14 @@ def build_book(device_id: str) -> dict[str, Any]:
         device.ownerUid, default_alias, fed_type=_fed_type(device)
     )[:MAX_APPROVED_CONTACTS]
     obj["ack"] = None
+    num = _owner_sms_number(device.ownerUid)
+    if num is not None:
+        try:
+            _assert_within_envelope_limit({**obj, "num": num})
+        except AssertionError:
+            pass
+        else:
+            obj["num"] = num
     _assert_within_envelope_limit(obj)
     return obj
 
@@ -246,6 +259,9 @@ def build_book_body(device_id: str) -> dict[str, Any]:
     if default_alias is not None:
         obj["d"] = default_alias
     obj["c"] = contacts[:MAX_PULL_CONTACTS]
+    num = _owner_sms_number(device.ownerUid)
+    if num is not None:
+        obj["num"] = num
     if truncated:
         obj["more"] = True
     return obj

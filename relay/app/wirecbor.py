@@ -117,6 +117,8 @@ KEYMAP: dict[str, int] = {
     "mv": 78,
     "brc": 79,
     "br": 80,
+    # `book`: the owner's bridge SMS number, absent when none.
+    "num": 81,
 }
 REVERSE_KEYMAP: dict[int, str] = {v: k for k, v in KEYMAP.items()}
 

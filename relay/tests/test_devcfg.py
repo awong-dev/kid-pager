@@ -12,7 +12,7 @@ import pytest
 from fastapi.testclient import TestClient
 from firebase_admin import auth as fb_auth
 
-from app import ca_resolve, devcfg
+from app import ca_resolve, devcfg, wirecbor
 from app.config import Settings
 from app.db.firestore import get_db
 from app.ingest import Ingest
@@ -841,3 +841,41 @@ def test_hybrid_stored_nudge_is_republished_clean():
     (sent,) = [json.loads(m.payload) for m in broker.published]
     assert sent["id"] == "m_hybrid01" and sent["url"] == "https://x/y"
     assert not {"c", "p", "d", "more"} & set(sent)
+
+
+def _owner_with_number(uid: str, device_id: str, number: str | None) -> None:
+    _make_user(uid, uid)
+    _make_pager_device(device_id, uid)
+    if number is not None:
+        users_store.set_sms_number(uid, number)
+
+
+def test_book_body_carries_num_only_with_a_number():
+    _owner_with_number("num-a", "pgr-num-a", "+15551230001")
+    _owner_with_number("num-b", "pgr-num-b", None)
+
+    assert devcfg.build_book_body("pgr-num-a")["num"] == "+15551230001"
+    assert "num" not in devcfg.build_book_body("pgr-num-b")
+
+
+def test_num_encodes_under_cbor_key_81():
+    body = {"kind": "book", "num": "+15551230001"}
+    assert wirecbor.KEYMAP["num"] == 81
+    assert wirecbor.decode(wirecbor.encode(body)) == body
+
+
+def test_legacy_book_includes_num_only_when_it_fits(monkeypatch: pytest.MonkeyPatch):
+    _owner_with_number("num-c", "pgr-num-c", "+15551230003")
+    with_num = devcfg.build_book("pgr-num-c")
+    assert with_num["num"] == "+15551230003"
+
+    # Smallest limit the book fits without `num`: with it the book no longer fits.
+    for limit in range(1, devcfg.MAX_ENVELOPE_BYTES):
+        monkeypatch.setattr(devcfg, "MAX_ENVELOPE_BYTES", limit)
+        try:
+            obj = devcfg.build_book("pgr-num-c")
+        except AssertionError:
+            continue
+        assert "num" not in obj
+        return
+    pytest.fail("book never fit")
