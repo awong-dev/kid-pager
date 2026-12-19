@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define BATTSTAT_MAGIC 0x42535432u /* "BST2" */
+#define BATTSTAT_MAGIC 0x42535433u /* "BST3" */
 #define BATTSTAT_KEY 68            /* PROTOCOL.md §10 key `bs` */
 
 // awake cause, higher wins; wire order of `aw`
@@ -24,26 +24,32 @@ typedef struct {
     uint32_t dt_ms, sl_ms, aw_ms[BS_NCAUSE], rl_ms, md_ms[3]; /* md: 0 off, 1 search, 2 gnss */
     uint32_t ns, x1, rf[3], cn, re;                           /* rf: full, partial, upgraded */
     uint32_t sa, sr, sp_ms; /* shakes accepted, rejected; awake ms held only by shake-pending */
+    uint32_t pg, rs;        /* liveness pings sent, silent session resumes */
     uint16_t mvn, pad;
 } battstat_rtc_t;
-_Static_assert(sizeof(battstat_rtc_t) == 104, "battstat_rtc_t must be 104 B");
+_Static_assert(sizeof(battstat_rtc_t) == 112, "battstat_rtc_t must be 112 B");
 
 typedef struct {
     int64_t last_tick_us;
     uint64_t slept_us;
     volatile uint8_t cause_max;
     volatile uint8_t pend_only; /* HOT iteration held only by shake-pending */
-    uint32_t rail_ms, ext1, rf[3], link, radio, shake_rej;
+    uint32_t rail_ms, ext1, rf[3], link, radio, shake_rej, pings, resumes;
 } bs_ram_t;
 
 typedef struct {
     int64_t now_us;
-    uint32_t rail_ms, ext1, rf[3], link, radio, shake_rej; /* since-boot source counters */
+    uint32_t rail_ms, ext1, rf[3], link, radio, shake_rej, pings, resumes; /* since-boot source counters */
     bool off, search, gnss;
 } bs_inputs_t;
 
 typedef struct {
-    uint32_t sq, dt, sl, aw[BS_NCAUSE], ns, x1, rl, rf[3], mvn, cn, md[3], re, sa, sr, sp;
+    uint32_t sq, dt, sl, aw[BS_NCAUSE], ns, x1, rl, rf[3], mvn, cn, md[3], re, sa, sr, sp, pg, rs;
+    /* Fuel gauge at snapshot time, set by the caller after bs_core_snapshot(); not window counters. */
+    bool gauge;
+    uint16_t soc_raw; /* 1/256 % */
+    int32_t cr_milli; /* thousandths of %/h, negative = discharging */
+    uint8_t chg;      /* fuel_state_t */
 } bs_snap_t;
 
 uint32_t bs_core_crc(const battstat_rtc_t *r);

@@ -409,6 +409,11 @@ uint32_t net_get_ext1_wakes(void);
 
 /* Radio events since boot (publishes, liveness pings, inbound messages); any task may note one. */
 uint32_t net_get_radio_events(void);
+/* Since-boot counts for battstat: liveness re-SUBSCRIBEs sent, silent modem session resumes. */
+uint32_t net_get_liveness_pings(void);
+void net_note_liveness_ping(void);
+uint32_t net_get_session_resumes(void);
+void net_note_session_resume(void);
 void net_note_radio_event(void);
 
 /* SMS. main/sms.c is the only caller. */

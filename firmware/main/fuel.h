@@ -15,6 +15,7 @@ extern "C" {
 typedef struct {
     bool ok;         /* false: the I2C read failed, other fields are meaningless */
     int mv, pct;     /* pct 0..100 */
+    uint16_t soc_raw; /* SOC register, 1/256 % */
     int crate_milli; /* thousandths of %/h, signed */
 } fuel_t;
 

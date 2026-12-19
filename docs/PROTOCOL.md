@@ -1020,6 +1020,11 @@ re-sent window must be recognisable and a reset must not lose one, `docs/BATTERY
 | `sa` | Optional (absent on older firmware). Shakes accepted in the window (uint). |
 | `sr` | Optional. Shake candidates rejected in the window (uint). |
 | `sp` | Optional. Whole seconds awake because a shake was pending with no hot window open (uint); a sub-measure of the `aw` `hot` bucket, so the mAh model must not add it again. |
+| `soc` | Optional. Fuel-gauge state of charge when the status was built, in 1/256 % (uint). Present only on a board with a gauge. Successive values with `chg` 0 give the measured drain of a window. |
+| `cr` | Optional. Fuel-gauge charge rate when the status was built, thousandths of %/h (int, negative = discharging). Present with `soc`. |
+| `chg` | Optional. Charger state when the status was built: 0 battery, 1 charging, 2 charged (uint). Present with `soc`. |
+| `pg` | Optional. Liveness pings sent in the window (uint). |
+| `rs` | Optional. Silent MQTT session resumes in the window (uint). |
 
 **`mv` sub-map** (key 78, keys in §10; JSON names the same, though `mv` is never sent in JSON):
 
@@ -1081,7 +1086,8 @@ keeps the TLS+MQTT session up on eDRX while the ESP32 is in deep sleep; that dev
 
 Status is published: (a) immediately after MQTT connect, (b) on every mode change, (c) when
 `batt_mv` has moved more than 50 mV since the last publish, and (d) as a heartbeat, at most
-**once per 3600 s**.
+**once per 900 s**. A heartbeat is an uplink, so it stands in for the liveness ping (§6.2) due at that
+time; the 900 s period gives the battery statistics (`bs`) four windows an hour.
 
 *(OTA, `docs/OTA_DESIGN.md` §5: progress is reported in `/status`, not in acks.)* (e) While an OTA
 job runs, also when its download starts, at 50 %, and at `ready`, `fail` and `rb`: four extra
@@ -1121,7 +1127,7 @@ it. The broker must therefore still support an LWT and QoS 1 in both directions 
 | Parameter | Value |
 |---|---|
 | MQTT keepalive | **Per carrier preset, fixed per session at connect** (`carrier.h` `mqtt_keepalive_s`), passed as the third argument of `mqttConnect(host, port, keepAlive)`: **1200 s** on Soracom (Beam and direct); **480 s** on US Mobile Dark Star, Automatic, Carrier default and any custom or unknown APN. Bootstrap stays 60 s. The modem does send PINGREQ at this interval when nothing else went up (measured, below), but the host ping normally pre-empts it; its main effect is the broker's "this client is dead" deadline at 1.5 × keepalive = 30 min (Soracom) or 12 min (others). |
-| Host-driven liveness ping | **Required, after `mqtt_ping_s` of uplink silence: 840 s on Soracom, 240 s on every other preset**: a raw `AT+SQNSMQTTSUBSCRIBE` to `pager/{id}/down`, issued from the 5 s wake-and-drain cycle (§8). The SUBACK proves the round trip and re-arms the subscription after a silent modem resume; a missing SUBACK is the only way a flow the carrier killed silently is detected. Specified in `V02_DESIGN.md` §9; ~10 mAh/day on Soracom, ~36 mAh/day on AT&T (estimate). |
+| Host-driven liveness ping | **Required, after `mqtt_ping_s` of uplink silence: 270 s on Soracom, 240 s on every other preset**: a raw `AT+SQNSMQTTSUBSCRIBE` to `pager/{id}/down`, issued from the 5 s wake-and-drain cycle (§8). The SUBACK proves the round trip and re-arms the subscription after a silent modem resume; a missing SUBACK is the only way a flow the carrier killed silently is detected. Specified in `V02_DESIGN.md` §9; ~10 mAh/day on Soracom, ~36 mAh/day on AT&T (estimate). |
 | ESP32 RTC-timer wake for the ping | **None** — it rides the existing 5 s wake (§8), so it adds no wake source. The library exposes no `mqttPing()`, and there is no ping in the Sequans MQTT AT command set at all. |
 | Server Keep Alive override | If the broker documents a lower cap, the **smaller** value wins. Note `WALTER_MODEM_MQTT_MIN_PREF_KEEP_ALIVE` (`src/WalterModem.h:236`, value 20) is still declared but referenced nowhere in v1.5.0, so the library imposes no floor of its own. EMQX granted 480 s and mosquitto took 60–1200 s as sent; whether Beam or EMQX clamps 1200 s is not verified. |
 
@@ -1146,15 +1152,17 @@ Hence the host-driven ping stays the single liveness mechanism even though the m
 host-level round trip (SUBSCRIBE → SUBACK) detects a dead flow, and it also repairs a silent resume.
 Each re-SUBSCRIBE resets the modem's keepalive timer, so the modem's own PINGREQ fires only after a
 missed host ping. Per-carrier values: the ping sits under the carrier's idle cut, and
-2 × ping < 1.5 × keepalive so one missed ping is survivable (Soracom 2 × 840 < 1800; others
-2 × 240 < 720). 840 s on Soracom keeps an unnoticed dead session under ~15 min. A custom or unknown
+2 × ping < 1.5 × keepalive so one missed ping is survivable (Soracom 2 × 270 < 1800; others
+2 × 240 < 720). Soracom Beam drops a session idle for 306..350 s (measured 2026-12-19,
+`MODEM_KEEPALIVE_EVAL.md`), so one missed ping there costs the session; 270 s keeps the 20 s wake
+grid under that cut. A custom or unknown
 APN gets the AT&T pair, the smallest cut measured. `V02_DESIGN.md` §9 is the specification. It also
 supersedes §7.3's "48 keepalives 48 × 0.07 kB" line (now ≤360 × ~0.17 kB ≈ 61 kB/day on AT&T,
-~103 × ~0.17 kB ≈ 18 kB/day on Soracom) and §8.4's 0.75 mA keepalive row.
+~320 × ~0.17 kB ≈ 54 kB/day on Soracom) and §8.4's 0.75 mA keepalive row.
 
 Energy arithmetic, unchanged in form: an uplink packet needs an RRC connection, roughly 3 s at
 ~120 mA ≈ 0.1 mAh (estimate, the weakest number in the chain — measure it). Worst case, no other
-uplink: Soracom 86400/840 ≈ 103 pings/day ≈ 10 mAh/day; AT&T
+uplink: Soracom 86400/270 = 320 pings/day ≈ 32 mAh/day; AT&T
 86400/240 = 360 pings/day ≈ 36 mAh/day. Both values are per-preset constants in `carrier.c`.
 
 Not verified: the per-ping energy, Soracom idle survival beyond 1800 s, the new

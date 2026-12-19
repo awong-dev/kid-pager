@@ -41,6 +41,7 @@ bool fuel_read(fuel_t *out)
     }
     out->mv = fuel_mv_from_vcell(v);
     out->pct = fuel_pct_from_soc(s);
+    out->soc_raw = s;
     out->crate_milli = fuel_crate_milli_from_raw((int16_t) c);
     out->ok = true;
     return true;

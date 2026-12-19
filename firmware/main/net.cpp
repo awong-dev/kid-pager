@@ -2191,6 +2191,14 @@ extern "C" void net_note_radio_event(void)
     __atomic_add_fetch(&s_radio_events, 1, __ATOMIC_RELAXED);
 }
 
+static uint32_t s_liveness_pings = 0;  // since boot; battstat `pg`
+static uint32_t s_session_resumes = 0; // since boot; battstat `rs`
+
+extern "C" uint32_t net_get_liveness_pings(void) { return __atomic_load_n(&s_liveness_pings, __ATOMIC_RELAXED); }
+extern "C" void net_note_liveness_ping(void) { __atomic_add_fetch(&s_liveness_pings, 1, __ATOMIC_RELAXED); }
+extern "C" uint32_t net_get_session_resumes(void) { return __atomic_load_n(&s_session_resumes, __ATOMIC_RELAXED); }
+extern "C" void net_note_session_resume(void) { __atomic_add_fetch(&s_session_resumes, 1, __ATOMIC_RELAXED); }
+
 extern "C" uint32_t net_get_ext1_wakes(void)
 {
     return s_ext1_wakes;

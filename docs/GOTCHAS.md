@@ -70,7 +70,7 @@ from us) the pager is **subscribed to nothing**: the AT manual requires the host
 `AT+SQNSMQTTSUBSCRIBE` was sent for either resume in a 40-minute log. No `+SQNSMQTTONDISCONNECT` is
 ever raised either, so the firmware never notices any of it.
 
-**Rule:** the host keeps the flow warm. After 240 s of uplink silence (840 s on the Soracom preset;
+**Rule:** the host keeps the flow warm. After 240 s of uplink silence (270 s on the Soracom preset;
 keepalive 480 / 1200 s) the ESP32 re-subscribes to `pager/{id}/down` with a raw
 `AT+SQNSMQTTSUBSCRIBE`. The SUBACK proves the round trip and re-arms the subscription after a silent
 resume. No SUBACK in 30 s means the session is dead: reconnect. Estimated cost: about 36 mAh/day on

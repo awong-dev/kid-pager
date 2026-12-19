@@ -29,7 +29,7 @@ static const char *TAG = "net";
 //
 // The liveness re-SUBSCRIBE after ping_s of uplink silence replaces the modem's own ping; a missing
 // SUBACK detects a dead session. One missed ping must be survivable (2 x ping < 1.5 x keepalive):
-//   Soracom (Beam and direct): ping 840, keepalive 1200 (1680 < 1800)
+//   Soracom (Beam and direct): ping 270, keepalive 1200; Beam drops a flow idle past ~5 min
 //   everything else:           ping 240, keepalive 480  (480 < 720)
 static uint16_t s_mqtt_keepalive_s = CARRIER_MQTT_KEEPALIVE_DEFAULT_S;
 static uint32_t s_mqtt_ping_s = CARRIER_MQTT_PING_DEFAULT_S;
@@ -247,6 +247,7 @@ void pager_mqtt_event_handler(WMMQTTEventType event, const WMMQTTEventData *data
             ESP_LOGI(TAG, "MQTT session resumed by the modem (no DISCONNECTED seen); "
                           "re-subscribe queued");
             s_resub_pending = true;
+            net_note_session_resume();
             break;
         }
         ESP_LOGI(TAG, "MQTT connected, resubscribing to %s", s_down_topic);
@@ -593,6 +594,7 @@ static void lte_service_session(void)
         return;
     }
     net_note_radio_event();
+    net_note_liveness_ping();
     s_resub_sent_us = now;
     lte_resub_hold_note_sent(now);
     s_resub_wait = true;

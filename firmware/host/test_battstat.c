@@ -186,8 +186,9 @@ static void test_i_encode_bytes(void)
     s.md[1] = 12;
     s.re = 45;
     s.sa = 2; s.sr = 5; s.sp = 30;
-    static const char *want_hex = "1844af" "0003" "01190e10" "02190dac" "0386" "183c0a05140401" "0418aa"
-                                  "0502" "0619012c" "0783" "01182802" "08190e80" "0901" "0a83" "000c00" "0b182d" "0c02" "0d05" "0e181e";
+    s.pg = 12; s.rs = 1;
+    static const char *want_hex = "1844b1" "0003" "01190e10" "02190dac" "0386" "183c0a05140401" "0418aa"
+                                  "0502" "0619012c" "0783" "01182802" "08190e80" "0901" "0a83" "000c00" "0b182d" "0c02" "0d05" "0e181e" "120c" "1301";
     uint8_t buf[160];
     cbor_w_t w;
     cbor_w_init(&w, buf, sizeof(buf));
@@ -197,12 +198,18 @@ static void test_i_encode_bytes(void)
         snprintf(hex + 2 * i, 3, "%02x", buf[i]);
     }
     CHECK(strcmp(hex, want_hex) == 0, "i: got %s want %s", hex, want_hex);
-    CHECK(w.len <= 64, "i: size %zu > 64", w.len);
+    CHECK(w.len <= 68, "i: size %zu > 68", w.len);
     printf("test (i): bs encode size = %zu B (mvn present)\n", w.len);
 
     s.mvn = 0;
     cbor_w_init(&w, buf, sizeof(buf));
-    CHECK(bs_core_encode(&w, &s) && buf[2] == 0xae && w.len == 58 - 4, "i: mvn omitted -> map(14), %zu B", w.len);
+    CHECK(bs_core_encode(&w, &s) && buf[2] == 0xb0 && w.len == 62 - 4, "i: mvn omitted -> map(16), %zu B", w.len);
+    s.gauge = true; s.soc_raw = 0x5a80; s.cr_milli = -416; s.chg = 0;
+    cbor_w_init(&w, buf, sizeof(buf));
+    CHECK(bs_core_encode(&w, &s) && buf[2] == 0xb3, "i: gauge adds soc/cr/chg -> map(19)");
+    static const uint8_t gauge_tail[] = {0x0e, 0x18, 0x1e, 0x0f, 0x19, 0x5a, 0x80, 0x10, 0x39, 0x01, 0x9f, 0x11, 0x00, 0x12, 0x0c, 0x13, 0x01};
+    CHECK(w.len > sizeof(gauge_tail) && memcmp(buf + w.len - sizeof(gauge_tail), gauge_tail, sizeof(gauge_tail)) == 0,
+          "i: gauge keys 15..17 sit before pg/rs, cr is a CBOR negative");
     /* worst case: every counter at 2^32-1 */
     memset(&s, 0xFF, sizeof(s));
     s.mvn = 4500;

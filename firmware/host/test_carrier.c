@@ -129,7 +129,7 @@ int main(void)
         uint16_t ka = 0, pg = 0;
         p = carrier_detect("311588112011642", "", NULL);
         carrier_mqtt_params(p, &ka, &pg);
-        CHECK(ka == 1200 && pg == 840, "Soracom 1200/840, got %u/%u", (unsigned) ka, (unsigned) pg);
+        CHECK(ka == 1200 && pg == 270, "Soracom 1200/270, got %u/%u", (unsigned) ka, (unsigned) pg);
         p = carrier_detect("310410123456789", "20FF", NULL);
         carrier_mqtt_params(p, &ka, &pg);
         CHECK(ka == 480 && pg == 240, "Dark Star 480/240, got %u/%u", (unsigned) ka, (unsigned) pg);

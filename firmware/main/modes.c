@@ -109,7 +109,7 @@ static bool s_wake0_configured = false;
 static uint32_t s_probe_wait_n = 0, s_probe_wait_giveups = 0;
 static int64_t s_probe_wait_total_us = 0, s_probe_wait_max_us = 0;
 #define PAGER_ACTIVE_IDLE_TIMEOUT_S (10 * 60) // 10 min
-#define PAGER_STATUS_HEARTBEAT_S 3600u         // §5.4(d)
+#define PAGER_STATUS_HEARTBEAT_S 900u          // §5.4(d); each one also stands in for a liveness ping
 #define PAGER_CHECKCOMM_EVERY_N_WAKES 60u      // modem health check cadence
 #define PAGER_MODEM_RESET_MIN_INTERVAL_US ((int64_t) 10 * 60 * 1000000) // reset rate limit
 // `fw` status field: the app descriptor version, truncated to 16 characters.
@@ -433,6 +433,8 @@ void modes_auth_commit(void)
 // Last good battery/RSSI readings, so one failed AT command does not block a /status publish.
 // RAM only; reset on reboot.
 static int s_last_batt_mv = 0;              // 0 = no good reading yet this boot (raw mV, unclamped: ~5200 on USB)
+static uint16_t s_last_soc_raw = 0;         // MAX17048 SOC register (1/256 %), valid while s_last_pct >= 0
+static int s_last_crate_milli = 0;          // MAX17048 CRATE, thousandths of %/h
 static int s_last_pct = -1;                 // carrier gauge percent, -1 = no reading (breadboard: always -1)
 static int s_last_charge_state = 0;         // fuel_state_t (carrier); FUEL_ON_BATTERY on the breadboard
 static bool s_gauge_fresh = false;          // set by refresh_batt_mv() when it did a new gauge read (fuel_shutdown_check())
@@ -465,6 +467,8 @@ static void refresh_batt_mv(void)
         if (fuel_read(&f) && f.mv > 0) {
             s_last_batt_mv = f.mv;
             s_last_pct = f.pct;
+            s_last_soc_raw = f.soc_raw;
+            s_last_crate_milli = f.crate_milli;
             battstat_note_mv(f.mv);
         } else {
             s_last_pct = -1;
@@ -632,6 +636,12 @@ static bool build_status_cbor(uint8_t *out, size_t cap, size_t *out_len, const c
     }
     // Key 68 `bs`, once the window holds at least 1 s; committed by publish_status_online() on success.
     battstat_snapshot(&s_bs_snap);
+    if (board_has_fuel_gauge() && s_last_pct >= 0) {
+        s_bs_snap.gauge = true;
+        s_bs_snap.soc_raw = s_last_soc_raw;
+        s_bs_snap.cr_milli = s_last_crate_milli;
+        s_bs_snap.chg = (uint8_t) s_last_charge_state;
+    }
     s_bs_have = s_bs_snap.dt >= 1;
     if (s_bs_have) {
         nfields += 1;
@@ -966,7 +976,7 @@ bool modes_publish_status_now(void)
 
 static void maybe_publish_heartbeat(void)
 {
-    // docs/PROTOCOL.md §5.4(d): the heartbeat rides an ordinary poll wake, at most once per 3600 s.
+    // docs/PROTOCOL.md §5.4(d): the heartbeat rides an ordinary poll wake, at most once per PAGER_STATUS_HEARTBEAT_S.
     int64_t now = approx_epoch();
     if (now == 0) {
         return; // no clock yet; don't spam ts:0 heartbeats

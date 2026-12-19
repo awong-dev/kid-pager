@@ -65,6 +65,8 @@ void bs_core_tick(battstat_rtc_t *r, bs_ram_t *ram, const bs_inputs_t *in)
         }
         ram->link = in->link;
         ram->radio = in->radio;
+        ram->pings = in->pings;
+        ram->resumes = in->resumes;
         return;
     }
     int64_t span_us = in->now_us - ram->last_tick_us;
@@ -98,6 +100,8 @@ void bs_core_tick(battstat_rtc_t *r, bs_ram_t *ram, const bs_inputs_t *in)
     r->cn = sat_add(r->cn, src_delta(in->link, &ram->link));
     r->re = sat_add(r->re, src_delta(in->radio, &ram->radio));
     r->sr = sat_add(r->sr, src_delta(in->shake_rej, &ram->shake_rej));
+    r->pg = sat_add(r->pg, src_delta(in->pings, &ram->pings));
+    r->rs = sat_add(r->rs, src_delta(in->resumes, &ram->resumes));
     ram->cause_max = BS_TIMER;
     ram->pend_only = 0;
     ram->slept_us = 0;
@@ -165,11 +169,13 @@ void bs_core_snapshot(const battstat_rtc_t *r, bs_snap_t *out)
     out->sa = r->sa;
     out->sr = r->sr;
     out->sp = r->sp_ms / 1000u;
+    out->pg = r->pg;
+    out->rs = r->rs;
 }
 
 bool bs_core_encode(cbor_w_t *w, const bs_snap_t *s)
 {
-    cbor_w_map_key(w, BATTSTAT_KEY, s->mvn != 0 ? 15 : 14);
+    cbor_w_map_key(w, BATTSTAT_KEY, 16 + (s->mvn != 0 ? 1 : 0) + (s->gauge ? 3 : 0));
     cbor_w_uint(w, 0, s->sq);
     cbor_w_uint(w, 1, s->dt);
     cbor_w_uint(w, 2, s->sl);
@@ -196,6 +202,17 @@ bool bs_core_encode(cbor_w_t *w, const bs_snap_t *s)
     cbor_w_uint(w, 12, s->sa);
     cbor_w_uint(w, 13, s->sr);
     cbor_w_uint(w, 14, s->sp);
+    if (s->gauge) {
+        cbor_w_uint(w, 15, s->soc_raw);
+        if (s->cr_milli < 0) {
+            cbor_w_nint(w, 16, s->cr_milli);
+        } else {
+            cbor_w_uint(w, 16, (uint64_t) s->cr_milli);
+        }
+        cbor_w_uint(w, 17, s->chg);
+    }
+    cbor_w_uint(w, 18, s->pg);
+    cbor_w_uint(w, 19, s->rs);
     return !w->err;
 }
 
@@ -218,6 +235,8 @@ void bs_core_commit(battstat_rtc_t *r, const bs_snap_t *s)
     r->sa = clamp_sub(r->sa, s->sa);
     r->sr = clamp_sub(r->sr, s->sr);
     r->sp_ms = clamp_sub(r->sp_ms, (uint64_t) s->sp * 1000u);
+    r->pg = clamp_sub(r->pg, s->pg);
+    r->rs = clamp_sub(r->rs, s->rs);
     r->sq = sat_add(r->sq, 1);
     r->mvn = 0;
     recrc(r);
@@ -261,6 +280,8 @@ void battstat_tick(uint32_t link_total, bool radio_off)
     in.link = link_total;
     in.radio = net_get_radio_events();
     in.shake_rej = accel_shake_rejected_total();
+    in.pings = net_get_liveness_pings();
+    in.resumes = net_get_session_resumes();
     in.off = radio_off;
     in.search = !radio_off && net_unregistered_for_s() > 0;
     in.gnss = loc_attempt_in_progress();
@@ -294,12 +315,12 @@ void battstat_format(char *buf, size_t cap)
     uint32_t per_wake = s.ns ? (uint32_t) (((uint64_t) aw_total * 1000u) / s.ns) : 0u;
     snprintf(buf, cap,
              "battstat sq=%u dt=%u sl=%u aw=[%u %u %u %u %u %u] ns=%u x1=%u rl=%u rf=[%u %u %u] mvn=%u cn=%u "
-             "md=[%u %u %u] re=%u sa=%u sr=%u sp=%u | dt=%u sl+aw=%u | per-wake awake ms=%u",
+             "md=[%u %u %u] re=%u sa=%u sr=%u sp=%u pg=%u rs=%u | dt=%u sl+aw=%u | per-wake awake ms=%u",
              (unsigned) s.sq, (unsigned) s.dt, (unsigned) s.sl, (unsigned) s.aw[0], (unsigned) s.aw[1],
              (unsigned) s.aw[2], (unsigned) s.aw[3], (unsigned) s.aw[4], (unsigned) s.aw[5], (unsigned) s.ns,
              (unsigned) s.x1, (unsigned) s.rl, (unsigned) s.rf[0], (unsigned) s.rf[1], (unsigned) s.rf[2],
              (unsigned) s.mvn, (unsigned) s.cn, (unsigned) s.md[0], (unsigned) s.md[1], (unsigned) s.md[2],
-             (unsigned) s.re, (unsigned) s.sa, (unsigned) s.sr, (unsigned) s.sp, (unsigned) s.dt, (unsigned) (s.sl + aw_total), (unsigned) per_wake);
+             (unsigned) s.re, (unsigned) s.sa, (unsigned) s.sr, (unsigned) s.sp, (unsigned) s.pg, (unsigned) s.rs, (unsigned) s.dt, (unsigned) (s.sl + aw_total), (unsigned) per_wake);
 }
 
 #endif

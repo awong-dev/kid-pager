@@ -43,6 +43,11 @@ are all uint; JSON uses the same names. A relay MUST drop an invalid `bs` alone,
 | 12 | `sa` | Shakes accepted (each `accel_poll()` true → `input_note_shake_wake()`). Always sent, uint | `battstat_note_shake()` |
 | 13 | `sr` | Shake candidates rejected (`s_shake_rejected` delta). Always sent, uint | Δ`accel_shake_rejected_total()` |
 | 14 | `sp` | Seconds awake where `accel_shake_pending()` alone made the iteration HOT (`input_hot()` false). A sub-measure of `aw[2]` (hot), which is unchanged. Always sent, uint | tick-sampled, ms carried in RTC |
+| 15 | `soc` | MAX17048 SOC register at snapshot time, 1/256 % per count. A reading, not a window counter. Only on a board with the gauge and a good read | `fuel_read()` |
+| 16 | `cr` | MAX17048 CRATE at snapshot time, thousandths of %/h, signed (negative = discharging). Same presence rule as `soc` | `fuel_read()` |
+| 17 | `chg` | Charger state at snapshot time: 0 battery, 1 charging, 2 charged. Same presence rule as `soc` | `fuel_state()` |
+| 18 | `pg` | Liveness re-SUBSCRIBEs sent. Always sent, uint | Δ`net_get_liveness_pings()` |
+| 19 | `rs` | Silent session resumes (the modem rebuilt the MQTT session). Always sent, uint | Δ`net_get_session_resumes()` |
 
 `mvn` uses only the readings that already happen (each `/status` and each UI-wake edge). **No new AT reads are
 added.** Whether `AT+SQNVMON` sags under TX is UNVERIFIED. If `batt_mv − mvn` stays under 10 mV for a week, `mvn`

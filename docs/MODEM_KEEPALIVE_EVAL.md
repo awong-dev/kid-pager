@@ -55,17 +55,19 @@ longer than the 360 s flow. What the runs do show is that on AT&T the modem send
   raises no URC, so only a host round trip detects it. The host re-SUBSCRIBE, with the SUBACK
   timeout, is therefore the single liveness mechanism. Modem pings are not relied on for it.
 - Per carrier preset (`firmware/main/carrier.c`):
-  - **Soracom** (Beam and direct): re-SUBSCRIBE after **840 s** of uplink silence, keepalive
-    **1200 s**. Beam's ceiling for the keepalive is 1200 s, and Beam drops the session at 1.5 ×
-    keepalive = 1800 s, so one missed re-SUBSCRIBE is survived. 840 s is well under the 1800 s
-    measured above.
+  - **Soracom** (Beam and direct): re-SUBSCRIBE after **270 s** of uplink silence, keepalive
+    **1200 s**. The 1800 s measured above is Soracom direct. On Beam (carrier v0.2 pager,
+    2026-12-19) the session answered every ping after 300..306 s of idle (5 of 5) and was gone at
+    350, 352, 375, 393, 394, 431 s and every longer gap up to 853 s. It dies by idle time, not
+    session age, and the modem raises no URC: the next send makes it reconnect silently. A
+    `loc_req` sent 8.5 min into idle never arrived; a chat page sent 11.5 min in arrived only after
+    the next uplink rebuilt the session and the relay re-sent it.
   - **AT&T reseller SIM** (automatic carrier selection, custom APN): re-SUBSCRIBE after **240 s** of
     uplink silence, keepalive **480 s**. 240 s is the longest interval proven on AT&T; the earlier
     300 s can be past the carrier's cut.
 
 ## Not verified
 
-- The production firmware on Soracom Beam at 840 s and 1200 s, with an idle soak of an hour or more
-  in which the keepalive does not increment and every re-SUBSCRIBE is acknowledged. The probe cannot
-  see the Beam bearer.
+- Where Beam's idle cut sits between 306 and 350 s, and the energy of a held ping against a session
+  rebuild.
 - Other carriers, such as T-Mobile.

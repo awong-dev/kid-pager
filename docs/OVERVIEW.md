@@ -103,7 +103,7 @@ within about 20 s without the radio being on. The modem's built-in MQTT client o
 Whether it sends pings on its own depends on the carrier and the keepalive value
 (`MODEM_KEEPALIVE_EVAL.md`), so the firmware does not rely on it. It re-subscribes to its topic after a
 fixed period of uplink silence, from a wake it takes anyway: 240 s on the default and AT&T presets
-(keepalive 480 s), and 840 s on the Soracom preset (keepalive 1200 s) (`firmware/main/carrier.c`,
+(keepalive 480 s), and 270 s on the Soracom preset (keepalive 1200 s) (`firmware/main/carrier.c`,
 `GOTCHAS.md`, `V02_DESIGN.md` §9). The ESP32 light-sleeps and wakes every 20 s, every 1 s while the
 attentive window is open, and on a deliberate shake, to collect events the modem holds. Wake timing
 and the held-event window are described in `PROTOCOL.md` §8.

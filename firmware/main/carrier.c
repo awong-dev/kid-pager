@@ -15,8 +15,9 @@ static const carrier_preset_t k_presets[] = {
     // TLS handshakes stall and the requested eDRX is not granted.
     { "US Mobile Dark Star", "ereseller", "310410 310280", "20FF", CARRIER_BEARER_DIRECT, CARRIER_AUTH_NONE, NULL, NULL, true, NULL, 480, 240 },
     // Soracom global SIM, PLMN 311-588. ICCID issuer prefix 8942310 is shared across its plans.
+    // Beam drops a session idle for 306..350 s without telling the modem, so the ping stays under 300 s.
     { "Soracom", "soracom.io", "311588", "", CARRIER_BEARER_BEAM, CARRIER_AUTH_PAP, "sora", "sora", false,
-      "8942310", 1200, 840 },
+      "8942310", 1200, 270 },
 };
 
 void carrier_mqtt_params(const carrier_preset_t *p, uint16_t *keepalive_s, uint16_t *ping_s)
