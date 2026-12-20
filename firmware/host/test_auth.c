@@ -656,9 +656,39 @@ static void test_epoch_above_16_bits(void)
     CHECK(n == ((uint64_t) 70001 << AUTH_UP_LO_BITS), "the next draw after the wrap is under the bumped epoch");
 }
 
+/* A fetched book is up to 4096 bytes: the whole message is covered, not a prefix of it. */
+static void test_verify_long_message(void)
+{
+    static const uint8_t key[AUTH_KDEV_LEN] = {
+        0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+        16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+    };
+    /* HMAC-SHA256(key, "/api/device/book" || 0x00 || p)[:8], computed with Python's hmac */
+    static const uint8_t tag[AUTH_TAG_LEN] = {0xe0, 0x08, 0x46, 0x93, 0x21, 0x66, 0xb6, 0x19};
+    enum { P_LEN = 2000 };
+    static uint8_t buf[P_LEN + AUTH_SIG_SUFFIX_LEN];
+
+    auth_init(key);
+    for (size_t i = 0; i < P_LEN; i++) {
+        buf[i] = (uint8_t) (i * 7 + 3);
+    }
+    buf[P_LEN] = 0x0D;
+    buf[P_LEN + 1] = 0x40 | AUTH_TAG_LEN;
+    memcpy(buf + P_LEN + 2, tag, AUTH_TAG_LEN);
+
+    size_t len = sizeof(buf);
+    CHECK(auth_verify_label("/api/device/book", buf, &len), "a genuine 2000-byte message did not verify");
+    CHECK(len == P_LEN, "verify trimmed to %zu, expected %d", len, (int) P_LEN);
+
+    buf[1500] ^= 0x01;
+    len = sizeof(buf);
+    CHECK(!auth_verify_label("/api/device/book", buf, &len), "a changed byte past 880 still verified");
+}
+
 int main(void)
 {
     test_sign_verify_without_init_fails();
+    test_verify_long_message();
     test_missing_sig_fails();
     test_sign_rejects_when_cap_too_small();
     test_next_up_n();

@@ -9,12 +9,20 @@
 
 #include "mbedtls/md.h"
 
-static void hmac_sha256(const uint8_t *key, size_t key_len, const uint8_t *msg, size_t msg_len,
-                         uint8_t out[32] /* full digest; caller truncates to AUTH_TAG_LEN */)
+// HMAC over a || b, streamed so the message length is not bounded by a scratch buffer.
+static void hmac_sha256(const uint8_t *key, size_t key_len, const uint8_t *a, size_t a_len, const uint8_t *b,
+                        size_t b_len, uint8_t out[32] /* full digest; caller truncates to AUTH_TAG_LEN */)
 {
-    const mbedtls_md_info_t *info = mbedtls_md_info_from_type(MBEDTLS_MD_SHA256);
-    // cannot fail for these fixed inputs
-    mbedtls_md_hmac(info, key, key_len, msg, msg_len, out);
+    mbedtls_md_context_t ctx;
+    mbedtls_md_init(&ctx);
+    memset(out, 0, 32); /* never matches a real tag if setup fails */
+    if (mbedtls_md_setup(&ctx, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1) == 0) {
+        mbedtls_md_hmac_starts(&ctx, key, key_len);
+        mbedtls_md_hmac_update(&ctx, a, a_len);
+        mbedtls_md_hmac_update(&ctx, b, b_len);
+        mbedtls_md_hmac_finish(&ctx, out);
+    }
+    mbedtls_md_free(&ctx);
 }
 
 #else /* host build */
@@ -126,8 +134,8 @@ static void sha256_final(sha256_ctx_t *ctx, uint8_t out[32])
     }
 }
 
-static void hmac_sha256(const uint8_t *key, size_t key_len, const uint8_t *msg, size_t msg_len,
-                         uint8_t out[32])
+static void hmac_sha256(const uint8_t *key, size_t key_len, const uint8_t *a, size_t a_len, const uint8_t *b,
+                        size_t b_len, uint8_t out[32])
 {
     uint8_t k0[64];
     memset(k0, 0, sizeof(k0));
@@ -150,7 +158,8 @@ static void hmac_sha256(const uint8_t *key, size_t key_len, const uint8_t *msg, 
     sha256_ctx_t ctx;
     sha256_init(&ctx);
     sha256_update(&ctx, ipad, sizeof(ipad));
-    sha256_update(&ctx, msg, msg_len);
+    sha256_update(&ctx, a, a_len);
+    sha256_update(&ctx, b, b_len);
     sha256_final(&ctx, inner);
 
     sha256_init(&ctx);
@@ -182,22 +191,8 @@ static void compute_tag(const char *topic, const uint8_t *p, size_t p_len, uint8
     memcpy(prefix, topic, topic_len);
     prefix[topic_len] = 0x00;
 
-    // scratch sized for the largest signed envelope (640 B, PROTOCOL.md §3.3) plus topic
-    static uint8_t scratch[256 + 1 + 640];
-    size_t total = topic_len + 1;
-    if (total > sizeof(scratch)) {
-        memset(out, 0, AUTH_TAG_LEN); /* never matches a real tag */
-        return;
-    }
-    memcpy(scratch, prefix, total);
-    size_t copy_len = p_len;
-    if (total + copy_len > sizeof(scratch)) {
-        copy_len = sizeof(scratch) - total; /* clamp; never expected to trigger */
-    }
-    memcpy(scratch + total, p, copy_len);
-
     uint8_t full[32];
-    hmac_sha256(s_kdev, sizeof(s_kdev), scratch, total + copy_len, full);
+    hmac_sha256(s_kdev, sizeof(s_kdev), prefix, topic_len + 1, p, p_len, full);
     memcpy(out, full, AUTH_TAG_LEN);
 }
 
