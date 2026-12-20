@@ -123,6 +123,18 @@ export function sampleMah(s: BatterySample, m: BatteryModel): number | null {
   );
 }
 
+/** Where `battMv` comes from. A pager with a fuel gauge reads voltage from it and reports the
+ * gauge's charge; one without reads the modem's supply monitor. Samples older than the gauge
+ * fields carry no hint, so a period with none of them reads as "modem". */
+export type VoltageSource = "gauge" | "modem";
+export function voltageSource(samples: BatterySample[]): VoltageSource {
+  return samples.some((s) => typeof s.socRaw === "number") ? "gauge" : "modem";
+}
+export const VOLTAGE_SOURCE_LABEL: Record<VoltageSource, string> = {
+  gauge: "fuel gauge",
+  modem: "modem supply monitor",
+};
+
 /** Instantaneous current (mA, positive = discharging) from the gauge's own rate; null when absent. */
 export function gaugeMa(s: BatterySample, m: BatteryModel): number | null {
   if (typeof s.crateMilli !== "number" || !isFinite(s.crateMilli)) return null;

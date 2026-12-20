@@ -30,6 +30,8 @@ import {
   formatTempDc,
   bucketAwake,
   gaugeSummary,
+  VOLTAGE_SOURCE_LABEL,
+  voltageSource,
   sampleMah,
   termBreakdown,
   toCsv,
@@ -148,6 +150,7 @@ export default function BatteryCard({ deviceId }: { deviceId: string }) {
     return { perDay, daysFromFull: perDay > 0 ? (model.capacityMah * model.usableFrac) / perDay : null };
   }, [model, withBs, totals.dt]);
 
+  const mvSource = useMemo(() => voltageSource(samples), [samples]);
   const gauge = useMemo(() => (model ? gaugeSummary(samples, model) : null), [samples, model]);
 
   const rows = useMemo(() => (model ? termBreakdown(samples, model) : []), [samples, model]);
@@ -209,6 +212,11 @@ export default function BatteryCard({ deviceId }: { deviceId: string }) {
             <>
               <Typography variant="body2">
                 {lastMv != null ? (lastMv >= USB_MV ? `${lastMv} mV (on USB)` : `${lastMv} mV`) : "no voltage"}
+                {lastMv != null && (
+                  <Tooltip title="A pager with a fuel gauge reports the gauge's voltage; one without reports the modem's supply reading. Samples from firmware older than the gauge fields are shown as modem.">
+                    <span>{` · voltage from ${VOLTAGE_SOURCE_LABEL[mvSource]}`}</span>
+                  </Tooltip>
+                )}
                 {lastTemp != null && ` · ${formatTempDc(lastTemp)}`}
                 {last && ` · last sample ${new Date(last.ts * 1000).toLocaleString()}`}
                 {withBs.length < samples.length &&

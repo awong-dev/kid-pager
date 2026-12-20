@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CSV_HEADER, gaugeMa, gaugeSummary, measuredAvgMa, measuredMah, toCsv, type BatteryModel, type BatterySample } from "../batteryModel";
+import { CSV_HEADER, gaugeMa, gaugeSummary, measuredAvgMa, measuredMah, toCsv, voltageSource, type BatteryModel, type BatterySample } from "../batteryModel";
 
 const model = {
   capacityMah: 1000, sleep_mA: 0, rail_mA: 0, modemIdle_mA: 0, modemOff_mA: 0, modemSearch_mA: 0, gnss_mA: 0,
@@ -34,6 +34,13 @@ describe("battery CSV", () => {
     const i = CSV_HEADER.split(",").indexOf("measured_mAh");
     return toCsv(rows, model).split("\n").slice(1).map((l) => l.split(",")[i]);
   };
+
+  it("names the voltage source from the gauge fields", () => {
+    const plain = { ts: 1, session: "s", hasBs: false, battMv: 3900 } as BatterySample;
+    expect(voltageSource([])).toBe("modem");
+    expect(voltageSource([plain])).toBe("modem");
+    expect(voltageSource([plain, { ...plain, socRaw: 25600 }])).toBe("gauge");
+  });
 
   it("computes gauge mA and measured mAh", () => {
     expect(gaugeMa({ crateMilli: -1500 } as BatterySample, model)).toBeCloseTo(15);
