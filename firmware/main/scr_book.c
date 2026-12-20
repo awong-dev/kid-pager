@@ -3,6 +3,7 @@
 
 #include "ui.h"
 #include "book.h"
+#include "listfilter.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -295,13 +296,30 @@ static void nick_render(void)
 
 #define BOOK_VISIBLE_ROWS 5
 
+static listfilter_t s_filter; /* source rows: book contacts */
+
+static void rebuild(void)
+{
+    size_t n_contacts = book_contact_count();
+    listfilter_begin(&s_filter);
+    for (size_t i = 0; i < n_contacts; i++) {
+        book_contact_t c;
+        if (book_contact_at(i, &c)) {
+            bool nick = c.nickname[0] != '\0';
+            listfilter_offer(&s_filter, (uint8_t) i, nick ? c.nickname : c.name, nick ? c.name : NULL);
+        }
+    }
+    listfilter_end(&s_filter);
+}
+
 static int selectable_count(void)
 {
-    return (int) book_contact_count() + 1; // +1 for the trailing "Add" row
+    return (int) s_filter.n + 1; // +1 for the trailing "Add" row
 }
 
 static void list_on_event(void)
 {
+    rebuild();
     int n = selectable_count();
     if (s_sel < 0) {
         s_sel = 0;
@@ -313,6 +331,7 @@ static void list_on_event(void)
 
 static void list_on_key(input_key_t key)
 {
+    list_on_event();
     int n = selectable_count();
     switch (key.type) {
     case INPUT_KEY_UP:
@@ -325,11 +344,20 @@ static void list_on_key(input_key_t key)
             s_sel++;
         }
         break;
+    case INPUT_KEY_CHAR:
+        if (listfilter_push(&s_filter, key.ch)) {
+            s_sel = 0;
+        }
+        break;
+    case INPUT_KEY_BACKSPACE:
+        if (listfilter_pop(&s_filter)) {
+            s_sel = 0;
+        }
+        break;
     case INPUT_KEY_ENTER: {
-        size_t n_contacts = book_contact_count();
-        if ((size_t) s_sel < n_contacts) {
+        if (s_sel < (int) s_filter.n) {
             book_contact_t c;
-            if (book_contact_at((size_t) s_sel, &c)) {
+            if (book_contact_at((size_t) s_filter.idx[s_sel], &c)) {
                 nick_enter(&c);
             }
         } else {
@@ -339,7 +367,12 @@ static void list_on_key(input_key_t key)
         break;
     }
     case INPUT_KEY_ESC:
-        ui_pop();
+        if (listfilter_active(&s_filter)) {
+            listfilter_clear(&s_filter);
+            s_sel = 0;
+        } else {
+            ui_pop();
+        }
         break;
     default:
         break;
@@ -348,10 +381,11 @@ static void list_on_key(input_key_t key)
 
 static void list_render(void)
 {
-    size_t n_contacts = book_contact_count();
+    list_on_event();
+    int n_contacts = (int) s_filter.n;
     int y = UI_BODY_TOP + 2;
 
-    int total_n = (int) n_contacts + 1;
+    int total_n = n_contacts + 1;
     int sel_abs = s_sel;
     int scroll_top = 0;
     if (sel_abs >= BOOK_VISIBLE_ROWS) {
@@ -363,9 +397,9 @@ static void list_render(void)
     }
 
     for (int r = scroll_top; r < total_n && r < scroll_top + BOOK_VISIBLE_ROWS; r++) {
-        if (r < (int) n_contacts) {
+        if (r < n_contacts) {
             book_contact_t c;
-            if (!book_contact_at((size_t) r, &c)) {
+            if (!book_contact_at((size_t) s_filter.idx[r], &c)) {
                 continue;
             }
             if (r == sel_abs) {
@@ -391,7 +425,13 @@ static void list_render(void)
         y = ui_row_advance(y, false);
     }
 
-    gfx_text(0, UI_FOOTER_Y, GFX_FONT_NORMAL, "up/down move   enter select   esc back");
+    if (listfilter_active(&s_filter)) {
+        char q[LISTFILTER_QUERY_MAX + 2];
+        int x = gfx_text(0, UI_FOOTER_Y, GFX_FONT_NORMAL, listfilter_footer(&s_filter, q, sizeof(q)));
+        gfx_text(x + 12, UI_FOOTER_Y, GFX_FONT_NORMAL, "enter select   esc clear");
+    } else {
+        gfx_text(0, UI_FOOTER_Y, GFX_FONT_NORMAL, "type to filter   enter select   esc back");
+    }
 }
 
 static void book_on_event(ui_evt_t evt)
@@ -399,7 +439,10 @@ static void book_on_event(ui_evt_t evt)
     if (evt != UI_EVT_ENTER) {
         return;
     }
-    s_mode = BOOK_MODE_LIST;    list_on_event();
+    s_mode = BOOK_MODE_LIST;
+    listfilter_clear(&s_filter);
+    s_sel = 0;
+    list_on_event();
 }
 
 static void book_on_key(input_key_t key)

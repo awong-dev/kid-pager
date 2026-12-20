@@ -30,7 +30,7 @@ endif
 MAIN_SRC := ../main
 BUILD := build
 
-TESTS := test_cbor test_auth test_setup test_input test_msg test_lock test_loc test_cafetch test_catrust test_cfg test_sms test_carrier test_chat_layout test_home_list test_archive test_chatmute test_coverage test_net_connect_guard test_net_probe_guard test_resub_verdict test_publish_quiet test_accel_rate test_bookpull test_clock test_disp_flip test_otapipe test_ota test_astpart test_gfx_assets test_battstat test_refreshpol test_temp test_devinfo test_tunes test_fuel test_pubconfirm test_rcpt test_ident test_move test_move_svc test_move_svc_off test_bearer_try test_bearer_try_svc test_atline
+TESTS := test_cbor test_auth test_setup test_input test_msg test_lock test_loc test_cafetch test_catrust test_cfg test_sms test_carrier test_chat_layout test_home_list test_archive test_chatmute test_coverage test_net_connect_guard test_net_probe_guard test_resub_verdict test_publish_quiet test_accel_rate test_bookpull test_clock test_disp_flip test_otapipe test_ota test_astpart test_gfx_assets test_battstat test_refreshpol test_temp test_devinfo test_tunes test_fuel test_pubconfirm test_rcpt test_ident test_move test_move_svc test_move_svc_off test_bearer_try test_bearer_try_svc test_atline test_listfilter
 TEST_BINS := $(TESTS:%=$(BUILD)/%)
 
 # Asset image for render_png (built by tools/mkassets.py).
@@ -322,6 +322,9 @@ $(BUILD)/test_rcpt: $(BUILD)/rcpt.o $(BUILD)/test_rcpt.o $(BUILD)/cbor.o $(BUILD
 
 $(BUILD)/pubconfirm.o: $(MAIN_SRC)/pubconfirm.c $(MAIN_SRC)/pubconfirm.h | $(BUILD)
 	$(CC) $(CFLAGS) $(INCLUDES) -c -o $@ $(MAIN_SRC)/pubconfirm.c
+
+$(BUILD)/test_listfilter: test_listfilter.c $(MAIN_SRC)/listfilter.c $(MAIN_SRC)/listfilter.h | $(BUILD)
+	$(CC) $(CFLAGS) $(INCLUDES) -o $@ test_listfilter.c $(MAIN_SRC)/listfilter.c
 
 WALTER_SRC := ../components/dptechnics__walter-modem/src
 
