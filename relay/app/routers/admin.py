@@ -317,6 +317,17 @@ def _resolve_uid(alias: str) -> str:
     return uid
 
 
+def _resolve_default_to(alias: str | None) -> str | None:
+    """A device's default recipient: None for empty/None, else a known non-SMS user's uid."""
+    if not alias:
+        return None
+    uid = _resolve_uid(alias)
+    user = users_store.get_user(uid)
+    if user is not None and user.kind == "external":
+        raise HTTPException(status_code=400, detail="the default recipient cannot be an SMS contact")
+    return uid
+
+
 def _message_sets_by_owner(edges: list[AllowEdge]) -> dict[str, frozenset[str]]:
     """Per owner, the `toUid` set with `message=True` (what fixes a book's `c[]`), for diffing."""
     by_owner: dict[str, set[str]] = {}
@@ -476,13 +487,7 @@ def _create_device_impl(
     """The setup-code flow shared with `POST /api/family/devices`, after its own scope check."""
     owner_uid = _resolve_uid(req.ownerAlias)
     owner = users_store.get_user(owner_uid)
-    default_to_uid = _resolve_uid(req.defaultToAlias) if req.defaultToAlias else None
-    if default_to_uid is not None:
-        default_to = users_store.get_user(default_to_uid)
-        if default_to is not None and default_to.kind == "external":
-            raise HTTPException(
-                status_code=400, detail="the default recipient cannot be an SMS contact"
-            )
+    default_to_uid = _resolve_default_to(req.defaultToAlias)
     try:
         apn = apn_presets.validate_apn(req.apn)
     except ValueError as exc:
@@ -570,32 +575,56 @@ def create_device(
 
 
 class PatchDeviceRequest(BaseModel):
-    label: str
+    """At least one field. `defaultToAlias`: omitted = unchanged, null or "" = clear."""
+
+    label: str | None = None
+    defaultToAlias: str | None = None
 
     @field_validator("label")
     @classmethod
-    def _check_label(cls, v: str) -> str:
+    def _check_label(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
         v = v.strip()
         # the pager's label buffer is 32 bytes
         if not 1 <= len(v.encode("utf-8")) <= LABEL_MAX_BYTES:
             raise ValueError(f"label must be 1..{LABEL_MAX_BYTES} bytes of UTF-8")
         return v
 
+    @model_validator(mode="after")
+    def _check_nonempty(self) -> PatchDeviceRequest:
+        if self.label is None and "defaultToAlias" not in self.model_fields_set:
+            raise ValueError("send label and/or defaultToAlias")
+        return self
 
-def _patch_device_impl(device_id: str, req: PatchDeviceRequest) -> Device:
-    """Rename a device; the pager learns it from the next `rotate-credentials` bundle."""
-    if devices_store.get_device(device_id) is None:
-        raise HTTPException(status_code=404, detail="no such device")
-    devices_store.set_label(device_id, req.label)
+
+def _patch_device_impl(device_id: str, req: PatchDeviceRequest, broker: BrokerClient) -> Device:
+    """Edit label and/or default recipient; a changed default bumps and pushes the book."""
     device = devices_store.get_device(device_id)
-    assert device is not None
-    return device
+    if device is None:
+        raise HTTPException(status_code=404, detail="no such device")
+    default_changed = False
+    new_default: str | None = None
+    if "defaultToAlias" in req.model_fields_set:
+        new_default = _resolve_default_to(req.defaultToAlias)
+        default_changed = new_default != device.defaultToUid
+    if req.label is not None:
+        devices_store.set_label(device_id, req.label)
+    if default_changed:
+        devices_store.set_default_to(device_id, new_default)
+        contacts_store.bump_book_version(device_id)
+        devcfg.push_book(device_id, broker)
+    updated = devices_store.get_device(device_id)
+    assert updated is not None
+    return updated
 
 
 @router.patch("/devices/{device_id}", dependencies=[Depends(require_admin_write_rate_limit)])
-def patch_device(device_id: str, req: PatchDeviceRequest) -> Device:
-    """Edit the free-text `label`; the pager shows it after the next `rotate-credentials`."""
-    return _patch_device_impl(device_id, req)
+def patch_device(
+    device_id: str, req: PatchDeviceRequest, broker: Annotated[BrokerClient, Depends(get_broker)]
+) -> Device:
+    """Edit `label` (shown after the next `rotate-credentials`) and/or `defaultToAlias`."""
+    return _patch_device_impl(device_id, req, broker)
 
 
 @router.get("/devices")

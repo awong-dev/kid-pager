@@ -359,6 +359,11 @@ def set_label(device_id: str, label: str) -> None:
     _devices().document(device_id).update({"label": label})
 
 
+def set_default_to(device_id: str, uid: str | None) -> None:
+    """The caller has validated `uid`; the pager learns it from the next pushed book."""
+    _devices().document(device_id).update({"defaultToUid": uid})
+
+
 def set_apn(device_id: str, apn: str | None) -> None:
     """The caller has validated `apn`; it takes effect at the next setup code, nothing is pushed."""
     _devices().document(device_id).set({"apn": apn}, merge=True)

@@ -14,9 +14,26 @@ export function deviceName(d: { id?: string; label?: string | null }): string {
   return d.label?.trim() ? d.label : (d.id ?? "");
 }
 
-/** `PATCH /api/{admin|family}/devices/{id}` `{label}`; the Firestore listener
- *  refreshes the row. The pager shows it after its next credential rotation. */
-export function patchDeviceLabel(scope: FirmwareScope, deviceId: string, label: string): Promise<unknown> {
+export interface DevicePatch {
+  label?: string;
+  /** Alias to set, `null` to clear; omitted leaves it unchanged. */
+  defaultToAlias?: string | null;
+}
+
+/** `PATCH /api/{admin|family}/devices/{id}`; the Firestore listener refreshes the row.
+ *  A new label shows on the pager after its next credential rotation. */
+export function patchDevice(scope: FirmwareScope, deviceId: string, body: DevicePatch): Promise<unknown> {
   const p = `/${scope}/devices/${encodeURIComponent(deviceId)}`;
-  return api.patch(scope === "family" ? p + familyQuery() : p, { label });
+  return api.patch(scope === "family" ? p + familyQuery() : p, body);
+}
+
+/** Only the fields that differ from the device's current values. */
+export function devicePatchBody(
+  current: { label: string; defaultToAlias: string },
+  next: { label: string; defaultToAlias: string }
+): DevicePatch {
+  const body: DevicePatch = {};
+  if (next.label !== current.label) body.label = next.label;
+  if (next.defaultToAlias !== current.defaultToAlias) body.defaultToAlias = next.defaultToAlias || null;
+  return body;
 }

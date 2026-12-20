@@ -158,3 +158,105 @@ def test_family_patch_label(client):
     resp = client.patch(f"/api/family/devices/{did}", json={"label": "Z"}, headers=member)
     assert resp.status_code == 403
     assert devices_store.get_device(did).label == "New"
+
+
+def _mk_user(client: TestClient, admin_headers: dict[str, str], alias: str) -> None:
+    _owner(client, admin_headers, alias)
+
+
+def _book_version(did: str) -> int:
+    from app.db.firestore import get_db
+
+    return int(get_db().collection("devices").document(did).get().to_dict().get("bookVersion", 0))
+
+
+def _book_push_count(broker) -> int:
+    import json
+
+    return sum(1 for m in broker.published if json.loads(m.payload).get("kind") == "book")
+
+
+def _patch(client, headers, did, body, base="/api/admin"):
+    return client.patch(f"{base}/devices/{did}", json=body, headers=headers)
+
+
+def test_patch_default_set_change_clear_and_unchanged(client, admin_headers, broker):
+    _owner(client, admin_headers)
+    _mk_user(client, admin_headers, "mum")
+    _mk_user(client, admin_headers, "dad")
+    did = _create(client, admin_headers, {"ownerAlias": "own1", "label": "old"})["device"]["id"]
+    assert devices_store.get_device(did).defaultToUid is None
+    mum, dad = users_store.get_uid_for_alias("mum"), users_store.get_uid_for_alias("dad")
+
+    v0 = _book_version(did)
+    broker.published.clear()
+    resp = _patch(client, admin_headers, did, {"defaultToAlias": "mum"})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["defaultToUid"] == mum
+    assert resp.json()["label"] == "old"
+    assert _book_version(did) == v0 + 1
+    assert _book_push_count(broker) == 1
+
+    # same value: nothing bumped or pushed
+    assert _patch(client, admin_headers, did, {"defaultToAlias": "mum"}).status_code == 200
+    assert _book_version(did) == v0 + 1
+    assert _book_push_count(broker) == 1
+
+    # omitted leaves it alone; label-only does not bump
+    resp = _patch(client, admin_headers, did, {"label": "new"})
+    assert resp.status_code == 200
+    assert resp.json()["label"] == "new" and resp.json()["defaultToUid"] == mum
+    assert _book_version(did) == v0 + 1
+    assert _book_push_count(broker) == 1
+
+    resp = _patch(client, admin_headers, did, {"defaultToAlias": "dad", "label": "both"})
+    assert resp.json()["defaultToUid"] == dad and resp.json()["label"] == "both"
+    assert _book_version(did) == v0 + 2
+
+    assert _patch(client, admin_headers, did, {"defaultToAlias": None}).json()["defaultToUid"] is None
+    assert _book_version(did) == v0 + 3
+    assert _patch(client, admin_headers, did, {"defaultToAlias": "mum"}).status_code == 200
+    assert _patch(client, admin_headers, did, {"defaultToAlias": ""}).json()["defaultToUid"] is None
+    assert devices_store.get_device(did).defaultToUid is None
+    assert _book_version(did) == v0 + 5
+    # clearing an already-clear default is a no-op
+    assert _patch(client, admin_headers, did, {"defaultToAlias": None}).status_code == 200
+    assert _book_version(did) == v0 + 5
+
+
+def test_patch_default_rejections(client, admin_headers):
+    _owner(client, admin_headers)
+    did = _create(client, admin_headers, {"ownerAlias": "own1", "label": "old"})["device"]["id"]
+    for body in ({}, {"label": None}):
+        assert _patch(client, admin_headers, did, body).status_code == 422
+    resp = _patch(client, admin_headers, did, {"defaultToAlias": "nobody"})
+    assert resp.status_code == 400 and "unknown alias" in resp.json()["detail"]
+
+    users_store.create_user(uid="sms1", alias="sms1", display_name="s", kind="external")
+    resp = _patch(client, admin_headers, did, {"defaultToAlias": "sms1"})
+    assert resp.status_code == 400
+    assert resp.json()["detail"] == "the default recipient cannot be an SMS contact"
+    assert devices_store.get_device(did).defaultToUid is None
+
+
+def test_family_patch_default(client):
+    fam = _make_family("A")
+    other = _make_family("B")
+    fam_admin = _make_family_admin("fa", "fa", fam.id)
+    other_admin = _make_family_admin("oa", "oa", other.id)
+    _make_member("kid", "kid", fam.id)
+    _make_member("sis", "sis", fam.id)
+    resp = client.post(
+        "/api/family/devices", json={"ownerAlias": "kid", "label": "p"}, headers=fam_admin
+    )
+    did = resp.json()["device"]["id"]
+    sis = users_store.get_uid_for_alias("sis")
+
+    resp = _patch(client, fam_admin, did, {"defaultToAlias": "sis"}, "/api/family")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["defaultToUid"] == sis
+    resp = _patch(client, other_admin, did, {"defaultToAlias": None}, "/api/family")
+    assert resp.status_code == 403
+    assert devices_store.get_device(did).defaultToUid == sis
+    resp = _patch(client, fam_admin, did, {"defaultToAlias": ""}, "/api/family")
+    assert resp.json()["defaultToUid"] is None

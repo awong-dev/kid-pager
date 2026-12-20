@@ -410,12 +410,15 @@ def create_device(
 
 @router.patch("/devices/{device_id}", dependencies=[Depends(require_family_write_rate_limit)])
 def patch_device(
-    device_id: str, req: admin_router.PatchDeviceRequest, scope: FamilyScope
+    device_id: str,
+    req: admin_router.PatchDeviceRequest,
+    scope: FamilyScope,
+    broker: Annotated[BrokerClient, Depends(get_broker)],
 ) -> Device:
-    """Edit the free-text `label`; the pager shows it after the next `rotate-credentials`."""
+    """Edit `label` and/or `defaultToAlias`, as `PATCH /api/admin/devices/{id}`."""
     _, family_id = scope
     _require_family_device(device_id, family_id)
-    return admin_router._patch_device_impl(device_id, req)
+    return admin_router._patch_device_impl(device_id, req, broker)
 
 
 @router.post(

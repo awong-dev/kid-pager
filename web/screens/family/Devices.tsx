@@ -220,6 +220,7 @@ function FamilyDevicesInner() {
             scope="family"
             newestBuild={newestBuild}
             ownerLabel={`@${byUid(d.ownerUid)?.alias ?? d.ownerUid.slice(0, 8)}`}
+            recipients={familyMembers}
             defaultToLabel={d.defaultToUid ? `@${byUid(d.defaultToUid)?.alias ?? d.defaultToUid.slice(0, 8)}` : "--"}
             onRotate={() => void rotate(d)}
             onRevoke={() => void revoke(d.id)}

@@ -15,7 +15,7 @@ import Typography from "@mui/material/Typography";
 
 import { Link } from "@/lib/router";
 import DeviceTrustChip from "@/components/DeviceTrustChip";
-import EditDeviceLabelButton from "@/components/EditDeviceLabelDialog";
+import EditDeviceLabelButton, { type RecipientOption } from "@/components/EditDeviceLabelDialog";
 import FirmwareChip from "@/components/FirmwareChip";
 import FontsChip from "@/components/FontsChip";
 import { isAssetJob } from "@/lib/assets";
@@ -59,6 +59,8 @@ export interface DeviceCardProps {
   /** Display strings, already resolved by the page (e.g. "@alice"). */
   ownerLabel: string;
   defaultToLabel: string;
+  /** Candidates for the default-recipient picker. */
+  recipients: RecipientOption[];
   /** Admin page only: shows a Family line. */
   familyLabel?: string;
   onRotate: () => void;
@@ -122,7 +124,7 @@ export default function DeviceCard(p: DeviceCardProps) {
             <Typography variant="h6" sx={{ fontWeight: 700, overflowWrap: "anywhere", lineHeight: 1.3 }}>
               {deviceName(d)}
             </Typography>
-            <EditDeviceLabelButton device={d} scope={p.scope} />
+            <EditDeviceLabelButton device={d} scope={p.scope} recipients={p.recipients} />
             <Typography variant="caption" color="text.secondary" sx={{ fontFamily: "monospace", overflowWrap: "anywhere" }}>
               {d.id}
             </Typography>

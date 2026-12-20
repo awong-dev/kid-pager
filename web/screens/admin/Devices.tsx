@@ -247,6 +247,7 @@ function DevicesInner() {
             scope="admin"
             newestBuild={newestBuild}
             ownerLabel={`@${uidToAlias(d.ownerUid) ?? d.ownerUid.slice(0, 8)}`}
+            recipients={users}
             defaultToLabel={d.defaultToUid ? `@${uidToAlias(d.defaultToUid) ?? d.defaultToUid.slice(0, 8)}` : "--"}
             familyLabel={d.familyId ? (familyNameById.get(d.familyId) ?? d.familyId) : "--"}
             onRotate={() => void rotate(d)}
