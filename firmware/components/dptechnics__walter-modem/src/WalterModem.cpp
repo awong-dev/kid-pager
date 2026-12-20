@@ -46,6 +46,7 @@
  */
 
 #include <WalterDefines.h>
+#include "PagerAtLine.h"
 
 #ifdef ARDUINO
 
@@ -2072,6 +2073,18 @@ void WalterModem::_processModemRSP(WalterModemCmd* cmd, WalterModemBuffer* buff)
     _smsCmgrAwaitingBody = false;
     buff->free = true;
     return;
+  }
+
+  /*
+   * PAGER PATCH: 1.27 -- canonical "+NAME:" spacing, so the matchers below see one form. While an
+   * MQTT payload read is in flight the buffer may be raw payload: only an MQTT URC is rewritten.
+   */
+  {
+    bool payloadRead = cmd && cmd->atCmd[0] && !strcmp(cmd->atCmd[0], "AT+SQNSMQTTRCVMESSAGE=0,");
+    if(!payloadRead || _buffStartsWith(buff, "+SQNSMQTTON")) {
+      buff->size = (uint16_t) pager_at_line_normalize((char*) buff->data, buff->size,
+                                                      WALTER_MODEM_RSP_BUF_SIZE - 1);
+    }
   }
 
 #pragma region RSP_PROC_GENERAL

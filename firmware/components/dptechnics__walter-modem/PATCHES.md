@@ -378,3 +378,14 @@ true. The existing `WALTER_MODEM_MQTT_EVENT_PUBLISHED` event carries the same `m
 
 **Fix**: `mqttConnect()` passes `PAGER_MQTT_CMD_ATTEMPTS` and `PAGER_MQTT_CMD_TIMEOUT_TICKS` to
 `_runCmd` like the other MQTT commands. The `OK` is immediate; the connect result is a URC.
+
+## 1.27 One canonical spacing for `+NAME:` lines (`src/PagerAtLine.h`, `src/WalterModem.cpp`)
+
+The modem does not format its lines consistently: a refused connect arrives as
+`+SQNSMQTTONCONNECT: 0,-5` while a successful one is `+SQNSMQTTONCONNECT:0,0`. The matchers compare
+exact prefixes, so the refusal was dropped and the caller waited out its whole timeout.
+
+**Fix**: `_processModemRSP()` calls `pager_at_line_normalize()` before the matchers. `+SQNSMQTT...`
+lines lose every space and tab outside double quotes; every other `+NAME:` line gets exactly one
+space after the colon. Lines without a `+NAME:` header are untouched, and so is the buffer of an
+`AT+SQNSMQTTRCVMESSAGE` payload read unless it is an MQTT URC. Host test: `host/test_atline.c`.
