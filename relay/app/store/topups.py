@@ -1,12 +1,15 @@
 """`bridges/{bridgeId}/topups/{topupId}`: server-only, kept 400 days.
-`request` checks the policy and counts the month in one transaction; nothing is automatic."""
+`request` checks the policy and counts the month in one transaction. An automatic row has
+`by == "auto"` and a deterministic id, so one piece of evidence creates at most one row."""
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from google.api_core.exceptions import Conflict
 from google.cloud.firestore import Transaction
 from pydantic import BaseModel, ConfigDict
 
@@ -27,12 +30,23 @@ class TopupDoc(BaseModel):
     id: str
     pack: str
     packLabel: str = ""
-    texts: int = 0
+    # None: the carrier decided what it added (old rows hold ints).
+    texts: int | None = None
     by: str = ""
     at: datetime
     state: TopupState = "requested"
     outboxId: str | None = None
     note: str | None = None
+    # The carrier balance (epoch seconds) an automatic row was bought on.
+    evidenceAt: int | None = None
+
+
+class Duplicate(Exception):
+    """The deterministic id already exists; `row` is the existing top-up."""
+
+    def __init__(self, row: TopupDoc) -> None:
+        super().__init__(f"top-up {row.id} already exists")
+        self.row = row
 
 
 class Refused(Exception):
@@ -84,18 +98,25 @@ def request(
     *,
     pack: str,
     pack_label: str,
-    texts: int,
+    texts: int | None,
     by: str,
     now: datetime,
     month_start: datetime,
     month_end: datetime,
     limit: int | None,
+    evidence_at: int | None = None,
+    guard: Callable[[list[TopupDoc]], None] | None = None,
 ) -> TopupDoc:
-    """Counts and creates in one transaction; `Refused(403)` at the limit, `(409)` if one waits."""
+    """Counts and creates in one transaction; `Refused(403)` at the limit, `(409)` if one waits.
+    `guard` sees the rows the transaction read and may raise `Refused`. An existing `topup_id`
+    raises `Duplicate`."""
     col = _col(bridge_id)
     ref = col.document(topup_id)
 
     def _txn(transaction: Transaction) -> None:
+        existing = ref.get(transaction=transaction)
+        if existing.exists:
+            raise Duplicate(_from_snap(existing))
         rows = [_from_snap(s) for s in col.stream(transaction=transaction)]
         if any(r.state == IN_FLIGHT for r in rows):
             raise Refused(409, "a top-up is already waiting for the carrier's reply")
@@ -104,6 +125,8 @@ def request(
         )
         if limit is not None and used >= limit:
             raise Refused(403, f"{used} of {limit} used this month", used=used)
+        if guard is not None:
+            guard(rows)
         transaction.create(
             ref,
             {
@@ -115,10 +138,17 @@ def request(
                 "state": "requested",
                 "outboxId": None,
                 "note": None,
+                "evidenceAt": evidence_at,
             },
         )
 
-    run_transaction(_txn)
+    try:
+        run_transaction(_txn)
+    except Conflict:
+        current = get(bridge_id, topup_id)
+        if current is None:
+            raise
+        raise Duplicate(current) from None
     created = get(bridge_id, topup_id)
     assert created is not None
     return created

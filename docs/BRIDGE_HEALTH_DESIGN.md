@@ -54,13 +54,15 @@ stored link and report the title and people without sending anything.
 ## 3. Subscribed link checks
 8. **Passive first.** Every inbound event and every `sent` ack for a subscribed conversation sets
    `bridgeConversations.health {state: "ok", okAt}`. A `failed` ack with `no_link`, `no_match`,
-   `ui_changed` or `app_missing` sets `state: "failing", reason, failAt`.
+   `ui_changed` or `app_missing` sets `state: "failing", reason, failAt`. `screen_off`, `locked`,
+   `no_window` and `timeout` mean the phone could not show the app, and are not strikes.
 9. **Active probe, sparingly.** For a subscribed Google Chat or Google Voice conversation with a
    stored link and no `okAt` in the last 7 days, the tick enqueues one `inspect` item
    (`ob_hc_<ref>_<yyyymmdd>`), at most one per bridge per hour, only while the bridge is `ok`
    with accessibility on and nothing else is pending. Result: if it opens and the title matches the
-   stored title (case-insensitive, either contains the other), the state is `ok`; anything else is
-   `failing`. WhatsApp is passive only (no group links, and automation there risks the account).
+   stored title (case-insensitive, either contains the other), the state is `ok`; another title is
+   `failing`. No title read (`probe_unread`) gives no verdict, and so does a failed probe ack other
+   than `no_link`: an older app acks `ui_changed` for a dark screen. WhatsApp is passive only (no group links, and automation there risks the account).
    Probing can be turned off per family (`settings.linkChecks`, default true) because it lights
    up the phone screen for a few seconds.
 10. **Two strikes.** `failing` twice in a row at least an hour apart becomes `unreachable`: the
@@ -98,7 +100,8 @@ stored link and report the title and people without sending anything.
     The displayed and evaluated value is `balance.texts - sentSince`. A parsed `Balance` resets it; a
     `TopupOk` adds to it; a family admin can type the number in the web UI (`manual`). Unlimited
     plans are `texts: null` and never warn.
-14. **When to ask the carrier.** Once a day, after every 25 parts sent, after a top-up, and after
+14. **When to ask the carrier.** Once a day at a random waking-hours time (decision 22), after
+    every 25 parts sent, when the estimate first reaches `low` or `out`, after a top-up, and after
     any `sms_<code>` failure; never more than once an hour. If the carrier has no balance
     command, or three checks in a row get no parsable reply, the bridge runs on the estimate and
     the web says so, with the raw replies shown.
@@ -106,12 +109,25 @@ stored link and report the title and people without sending anything.
     `sms_low` / `sms_out` notices (pager text: `Bridge phone has 12 texts left.` / `Bridge
     phone is out of texts. SMS pages will not arrive.`). Sends are not blocked on an estimate.
 16. **US Mobile (first carrier).** The service number is set in `relay/app/carriers/usmobile.py`. Balance:
-    `BALANCE`. Top-up: `TOPUP`. The carrier's help pages disagree on
-    whether `BALANCE` answers on counted plans and do not publish any reply wording, so the
-    parser accepts `<n> texts|text messages|SMS … remaining|left` shapes. Everything else is
-    `Unknown` and kept raw. The patterns are provisional until one `BALANCE` and one top-up are sent
-    from the web UI and the two raw replies from the carrier log are pasted into
-    `relay/tests/test_carriers_usmobile.py`. `matches`: SIM name contains "US Mobile" (the host-network
+    `BALANCE`. Top-up: `TOPUP`, a conversation, not a one-line command (pack `text100`, 100 texts).
+    `TOPUP TEXT 100` was tried and rejected. A bare `TOPUP` answers with a menu (`Which one would you
+    like to Top Up? 1) DATA 2) TALK 3) TEXT`); the relay answers `3`. Then a size menu with prices
+    (`5) 100 Texts - $2.0` among six rows), answered `5`; then `100 Texts will be added. Reply "Y" to
+    confirm…`, answered `Y`; then `Successfully purchased.` (recorded 2026-12-23, 22 s end to end).
+    Each answer is a `TopupPrompt` with a `step` (`kind`, `size`, `confirm`), sent only while a row is
+    `requested`, once each and in order (outbox ids `ob_cr_ts_<topup>_<step>`). Options are chosen
+    by label, not position. The conversation stops, failing the row before the confirming reply,
+    unless exactly one row offers 100 texts at a shown price of at most $2.50 and the confirm prompt
+    names 100 texts. A question the relay does not recognize gets no answer. The 15 minutes of
+    decision 18 cover the whole conversation. Recorded on a counted plan: `BALANCE`
+    answers in seconds, even at or below 0 texts, with `You have -4 TEXTS, 0 MINUTES and 100MB
+    DATA` (negative when overdrawn; negative is `out`). An unrecognized command gets `Sorry, we
+    didn't quite get that. Reply "BALANCE" … or "TOPUP" to add Data, Talk & Text.`, which is a
+    `TopupFailed` while a top-up awaits its reply (decision 26) and `Unknown` otherwise. All are
+    fixtures in `relay/tests/test_carriers_usmobile.py`. The parser also accepts `<n> texts …
+    remaining|left` shapes; anything else is `Unknown` and kept raw. No success reply has been
+    recorded yet, so its wording is a provisional fixture.
+    `matches`: SIM name contains "US Mobile" (the host-network
     mccmnc is not distinctive); otherwise the carrier is chosen in the UI.
 
 ## 5. Top-ups
@@ -125,9 +141,52 @@ stored link and report the title and people without sending anything.
     in a transaction, writes `topups/{id} {pack, by, at, state: "requested"}` and enqueues the
     carrier command. `TopupOk` → `confirmed` + `sms_topped_up` notice; `TopupFailed` → `failed`
     (does not count); no reply in 15 min → `unconfirmed` (counts: money may have been spent).
-    There is no automatic purchase: a top-up charges the account's card.
-19. **Out of scope.** Automatic top-up, top-up from the pager, minutes and data pools, USSD, and
-    delivery reports.
+    A top-up charges the account's card, so the only automatic purchase is the opt-in of section 6.
+19. **Out of scope.** Top-up from the pager, a low-water auto threshold, plan-cycle limits,
+    minutes and data pools, USSD, and delivery reports.
+
+## 6. Automatic top-up (opt-in)
+20. **Switch and gate.** `settings.topup.auto` (default false) is effective only when `mode` is
+    not `off` and the bridge's carrier has `auto_topup_ok = True`. A carrier sets that only once
+    a complete top-up conversation is a fixture in its tests: every prompt, a final success reply that
+    parses `TopupOk`, and a following `BALANCE` that shows what was added. US Mobile is `False` until
+    one complete `TOPUP` conversation is recorded (decision 16). The automatic path needs no
+    knowledge of the steps: it requests a row and the same conversation runs.
+21. **Trigger: the carrier says out.** A purchase needs evidence: a carrier-sourced balance
+    (`balance.source == "carrier"`, `texts ≤ 0`, `at` within 2 h) newer than every counted top-up and
+    every automatic attempt. A `BALANCE` reply is the expected source; an unprompted out text also
+    counts, but none has been seen. The estimate never buys; it only
+    makes a check due. `app/auto_topup.py` `consider()` runs after every carrier balance and on
+    every tick. It goes through `topups.request` with `by: "auto"` and id
+    `t_auto_<evidence at>`, so one piece of evidence buys at most once, however often it is seen.
+    The transaction re-checks the rules of decision 23 on the rows it reads.
+22. **Jittered daily check.** `carrier.nextCheckAt` is drawn uniformly in the next day's
+    09:00–20:00 family-zone window, to the second, every time a check is queued. It is acted on by the
+    first tick at or after it (5-minute granularity, `*/5` scheduler or `TICK_INTERVAL_S`). The
+    event-driven reasons of decision 14 are unchanged.
+23. **Rails.** No purchase while one is `requested`, or while the bridge is offline or frozen.
+    The month's limit is shared with presses. In `unlimited` mode, at most 3 counted automatic top-ups
+    a month (`AUTO_MAX_PER_MONTH`). At most 4 automatic attempts a month, failures included. At least
+    6 h between automatic purchases. `failed` backs off 6 h, then 24 h, then pauses. `unconfirmed`
+    pauses at once. A pause holds until an admin presses Resume or a carrier balance above 0 arrives
+    that is newer than the paused row. Limits stay on the calendar month: the cycle is inferred and may be
+    unknown, and a money cap must not depend on a guess. Purchases are not held back for an expected
+    renewal: while the line is out, SMS pages are lost silently.
+24. **Renewal.** A carrier balance whose texts rise by ≥ 50, or whose data rises by ≥ 50 MB
+    (`balance.dataMb`; a plan may renew data but no texts), with no top-up row since the previous
+    value, is a renewal. It is recorded as `carrier.renewal {day, at}` when the
+    bracket between the two balances is ≤ 3 days. The next expected renewal day gets a check
+    drawn in its 10:00–20:00 window. `nextCheckAt` is the earlier of that and decision 22.
+25. **Notices.** A confirmed automatic top-up is `sms_topped_up` worded `Bridge phone texts
+    topped up automatically. 112 left.`. A failure, a pause and a skip at the limit raise one
+    web-only code, `topup_auto_held` (key: bridge id). It is upserted when the reason changes and
+    closed by the next confirmed top-up or a carrier balance above 0.
+26. **Context-aware replies.** `parse(..., expecting_topup=)`: a text mentioning a top-up is
+    read as `TopupOk`/`TopupFailed` only while a row is `requested`, or `unconfirmed` for under 24 h.
+    Otherwise it goes through the balance, out and low rules, so the carrier's "out of texts, text
+    TOPUP" message is out evidence, not a failed top-up. No automatic `BALANCE` is queued while a row
+    is `requested`: it would interleave with the carrier's top-up conversation. The check after a
+    settled top-up is unchanged.
 
 ## Implementation notes
 Checked against `relay/app/notices.py`, `bridge_health.py`, `link_health.py`, `carriers/`, `topups.py`,
@@ -166,3 +225,8 @@ Checked against `relay/app/notices.py`, `bridge_health.py`, `link_health.py`, `c
   `AlertCard.tsx` (titles for the `system` alert codes); `DeliveryChips.tsx` (bridge and peer offline
   chips on a message).
 - **Tests.** The docker e2e scenario `bridge_health` is in `tools/e2e_v2.py`.
+- **Section 6 (relay).** `app/auto_topup.py` (`consider`, `auto_guard`, `resume`), `carriers/schedule.py`
+  (decision 22), renewal detection in `carriers/service.py` `_apply_balance`, and
+  `POST /api/family/bridges/{id}/topup/auto/resume`. Hold and pause state, with `retryAt`, is
+  `bridges/{id}.carrier.auto`. After a failed row only a balance newer than that row can buy again, so
+  the tick sets `checkDue` once the backoff is over.

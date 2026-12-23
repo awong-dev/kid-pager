@@ -39,10 +39,17 @@ RECORDED_REJECTED = (
     "Data, Talk & Text."
 )
 RECORDED_MENU = "Which one would you like to Top Up? \n 1) DATA\n 2) TALK\n 3) TEXT"
-PROVISIONAL_PROMPTS = [
-    ("How many texts?\n1) 100 TEXTS $1.50\n2) 500 TEXTS $5\n3) 1,000 TEXTS $8", "1"),
-    ("Reply YES to confirm your purchase of 100 texts for $1.50.", "YES"),
-]
+RECORDED_SIZE_MENU = (
+    "Select how much TEXT you would like to add: \n 1) 1,000 Texts - $4.0\n 2) Unlimited Text - $6.0"
+    "\n 3) 300 Texts - $3.0\n 4) 50 Texts - $1.5\n 5) 100 Texts - $2.0\n 6) 2,000 Texts - $5.0"
+)
+RECORDED_CONFIRM = (
+    '100 Texts will be added. Reply "Y" to confirm, or type a different option to make changes. '
+    'To start over, reply "TOPUP".'
+)
+RECORDED_PURCHASED = (
+    "Successfully purchased.\nYou can view your invoice at https://app.usmobile.com/dashboard/app/orders"
+)
 PROVISIONAL_UNLIMITED = ["Your plan includes unlimited texts."]
 PROVISIONAL_TOPUP_OK = [
     ("Top-up successful! 100 texts have been added. You now have 145 texts remaining.", 100, 145),
@@ -69,30 +76,40 @@ def test_provisional_balance_shapes(text: str, texts: int):
 
 @pytest.mark.parametrize(("text", "texts"), RECORDED_BALANCE)
 def test_recorded_balance_replies(text: str, texts: int):
-    assert C.parse(SENDER, text) == Balance(texts=texts)
+    assert C.parse(SENDER, text) == Balance(texts=texts, dataMb=100)
+    assert C.parse(SENDER, text, expecting_topup=True) == Balance(texts=texts, dataMb=100)
 
 
-def test_recorded_menu_picks_text():
-    assert C.parse(SENDER, RECORDED_MENU) == TopupPrompt(reply="3")
+def test_data_is_parsed_in_mb_or_gb():
+    assert C.parse(SENDER, "You have 5 TEXTS, 0 MINUTES and 2GB DATA") == Balance(texts=5, dataMb=2048)
+    assert C.parse(SENDER, "You have 5 TEXTS, 0 MINUTES and 1.5 GB DATA") == Balance(texts=5, dataMb=1536)
+    assert C.parse(SENDER, "You have 45 texts remaining.") == Balance(texts=45, dataMb=None)
 
 
-@pytest.mark.parametrize(("text", "reply"), PROVISIONAL_PROMPTS)
-def test_provisional_prompts(text: str, reply: str):
-    assert C.parse(SENDER, text) == TopupPrompt(reply=reply)
+def test_recorded_rejection_is_a_failed_topup_only_while_one_waits():
+    assert isinstance(C.parse(SENDER, RECORDED_REJECTED, expecting_topup=True), TopupFailed)
+    assert C.parse(SENDER, RECORDED_REJECTED) == Unknown()
 
 
-def test_recorded_rejection_is_a_failed_topup():
-    assert isinstance(C.parse(SENDER, RECORDED_REJECTED), TopupFailed)
+def test_recorded_menu_picks_text_whether_or_not_a_top_up_waits():
+    assert C.parse(SENDER, RECORDED_MENU) == TopupPrompt(step="kind", reply="3")
+    assert C.parse(SENDER, RECORDED_MENU, expecting_topup=True) == TopupPrompt(step="kind", reply="3")
+
+
+def test_out_of_texts_reply_mentioning_topup_is_balance_evidence_when_nothing_waits():
+    text = "You are out of texts. Reply TOPUP to top up."
+    assert C.parse(SENDER, text) == Balance(texts=0)
 
 
 @pytest.mark.parametrize(("text", "added", "balance"), PROVISIONAL_TOPUP_OK)
 def test_provisional_topup_ok(text: str, added: int | None, balance: int | None):
-    assert C.parse(SENDER, text) == TopupOk(added=added, balance=balance)
+    assert C.parse(SENDER, text, expecting_topup=True) == TopupOk(added=added, balance=balance)
+    assert not isinstance(C.parse(SENDER, text), TopupOk)
 
 
 @pytest.mark.parametrize("text", PROVISIONAL_TOPUP_FAILED)
 def test_provisional_topup_failed(text: str):
-    ev = C.parse(SENDER, text)
+    ev = C.parse(SENDER, text, expecting_topup=True)
     assert isinstance(ev, TopupFailed) and ev.reason
 
 
@@ -108,6 +125,11 @@ def test_provisional_unlimited_and_low_shapes(text: str, expected: Balance | Low
 @pytest.mark.parametrize("text", PROVISIONAL_UNKNOWN)
 def test_provisional_unknown_is_never_a_guess(text: str):
     assert C.parse(SENDER, text) == Unknown()
+
+
+def test_automatic_top_up_stays_off_until_a_real_exchange_is_recorded():
+    # Flip only with a recorded success reply that ends a full TOPUP conversation that parses `TopupOk` above.
+    assert C.auto_topup_ok is False and registry.GENERIC.auto_topup_ok is False
 
 
 def test_service_number_and_commands():
@@ -137,3 +159,50 @@ def test_registry_matches_and_falls_back_to_generic():
     assert generic.balance_command() is None and generic.topup_packs() == []
     assert generic.service_numbers == frozenset()
     assert [c.id for c in registry.all_carriers()] == ["usmobile", "generic"]
+
+
+def test_recorded_conversation_after_the_first_menu():
+    assert C.parse(SENDER, RECORDED_SIZE_MENU, expecting_topup=True) == TopupPrompt(step="size", reply="5")
+    assert C.parse(SENDER, RECORDED_CONFIRM, expecting_topup=True) == TopupPrompt(step="confirm", reply="Y")
+    assert C.parse(SENDER, RECORDED_PURCHASED, expecting_topup=True) == TopupOk()
+    assert C.parse(SENDER, RECORDED_PURCHASED) == Unknown()
+
+
+def test_options_are_chosen_by_label_when_the_carrier_reorders_them():
+    kinds = "Which one would you like to Top Up? \n 1) TEXT\n 2) DATA\n 3) TALK"
+    assert C.parse(SENDER, kinds) == TopupPrompt(step="kind", reply="1")
+    sizes = "Select how much TEXT you would like to add: \n 1) 100 Texts - $2.0\n 2) 1,000 Texts - $4.0"
+    assert C.parse(SENDER, sizes) == TopupPrompt(step="size", reply="1")
+
+
+STOPPED = [
+    # dearer than the ceiling
+    "Select how much TEXT you would like to add: \n 1) 50 Texts - $1.5\n 2) 100 Texts - $4.0",
+    # no price
+    "Select how much TEXT you would like to add: \n 1) 50 Texts\n 2) 100 Texts",
+    # the pack is gone
+    "Select how much TEXT you would like to add: \n 1) 50 Texts - $1.5\n 2) 1,000 Texts - $4.0",
+    # two rows claim it
+    "Select how much TEXT you would like to add: \n 1) 100 Texts - $2.0\n 2) 100 Texts - $1.0",
+    # the confirm names another amount
+    '1,000 Texts will be added. Reply "Y" to confirm, or type a different option to make changes.',
+]
+
+
+@pytest.mark.parametrize("text", STOPPED)
+def test_anything_but_the_pack_at_its_price_stops_the_conversation(text: str):
+    event = C.parse(SENDER, text, expecting_topup=True)
+    assert isinstance(event, TopupFailed) and event.reason.startswith("stopped before buying")
+    assert C.parse(SENDER, text) == Unknown()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Which one would you like to Top Up? \n 1) DATA\n 2) TALK",
+        "Pick a plan:\n 1) Light\n 2) Unlimited Premium",
+        'Reply "Y" to confirm your order.',
+    ],
+)
+def test_an_unrecognised_question_is_not_answered(text: str):
+    assert C.parse(SENDER, text, expecting_topup=True) == Unknown()

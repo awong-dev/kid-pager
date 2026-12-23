@@ -27,6 +27,8 @@ class TopupSettings(BaseModel):
     # `perMonth` only matters when `limited`.
     mode: Literal["off", "limited", "unlimited"] = "off"
     perMonth: int = Field(default=1, ge=1, le=10)
+    # Opt-in automatic purchase; effective only when `mode != "off"` and the carrier allows it.
+    auto: bool = False
 
 
 class FamilySettings(BaseModel):
@@ -49,6 +51,7 @@ class TopupSettingsPatch(BaseModel):
 
     mode: Literal["off", "limited", "unlimited"] | None = None
     perMonth: int | None = Field(default=None, ge=1, le=10)
+    auto: bool | None = None
 
 
 class FamilySettingsPatch(BaseModel):

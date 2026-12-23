@@ -79,22 +79,58 @@ def test_off_by_default_refuses_and_says_why(env: Env):
     assert [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_tu_")] == []
 
 
-def test_the_carriers_menu_is_answered_while_a_topup_waits(env: Env):
+MENU = "Which one would you like to Top Up? \n 1) DATA\n 2) TALK\n 3) TEXT"
+SIZES = (
+    "Select how much TEXT you would like to add: \n 1) 1,000 Texts - $4.0\n 2) Unlimited Text - $6.0"
+    "\n 3) 300 Texts - $3.0\n 4) 50 Texts - $1.5\n 5) 100 Texts - $2.0\n 6) 2,000 Texts - $5.0"
+)
+CONFIRM = (
+    '100 Texts will be added. Reply "Y" to confirm, or type a different option to make changes. '
+    'To start over, reply "TOPUP".'
+)
+PURCHASED = "Successfully purchased.\nYou can view your invoice at https://app.usmobile.com/dashboard/app/orders"
+
+
+def _steps(env: Env) -> list[tuple[str, str]]:
+    items = [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_ts_")]
+    return sorted((i.id.rsplit("_", 1)[1], i.text or "") for i in items)
+
+
+def test_the_recorded_conversation_buys_the_pack(env: Env):
     _policy(env.world, "unlimited")
-    menu = "Which one would you like to Top Up? \n 1) DATA\n 2) TALK\n 3) TEXT"
-    assert env.sms_event(menu, event_id="early") == "carrier_topup_prompt"
-    assert [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_ts_")] == []
+    assert env.sms_event(MENU, event_id="early") == "carrier_topup_prompt"
+    assert _steps(env) == []
     out = _press(env).json()
-    assert env.sms_event(menu, event_id="m1") == "carrier_topup_prompt"
-    (step,) = [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_ts_")]
-    assert step.id == f"ob_cr_ts_{out['id']}_1"
-    assert (step.to, step.text) == ({"phone": SERVICE_NUMBER}, "3")
+    assert env.sms_event(MENU, event_id="c1") == "carrier_topup_prompt"
+    assert env.sms_event(SIZES, event_id="c2") == "carrier_topup_prompt"
+    assert env.sms_event(CONFIRM, event_id="c3") == "carrier_topup_prompt"
+    assert _steps(env) == [("confirm", "Y"), ("kind", "3"), ("size", "5")]
+    assert topups_store.get(env.bridge.id, out["id"]).state == "requested"
+    assert env.sms_event(PURCHASED, event_id="c4") == "carrier_topup_ok"
+    assert topups_store.get(env.bridge.id, out["id"]).state == "confirmed"
+
+
+def test_a_repeated_or_early_question_is_not_answered(env: Env):
+    _policy(env.world, "unlimited")
+    _press(env)
+    env.sms_event(CONFIRM, event_id="q0")
+    assert _steps(env) == []
+    env.sms_event(MENU, event_id="q1")
+    env.sms_event(MENU, event_id="q2")
+    env.sms_event(CONFIRM, event_id="q3")
+    assert _steps(env) == [("kind", "3")]
+
+
+def test_a_dearer_pack_fails_the_topup_before_the_confirming_reply(env: Env):
+    _policy(env.world, "unlimited")
+    out = _press(env).json()
+    env.sms_event(MENU, event_id="d1")
+    dear = "Select how much TEXT you would like to add: \n 1) 50 Texts - $1.5\n 2) 100 Texts - $9.0"
+    assert env.sms_event(dear, event_id="d2") == "carrier_topup_failed"
     row = topups_store.get(env.bridge.id, out["id"])
-    assert row is not None and row.state == "requested"
-    for n in range(2, 8):
-        env.sms_event(menu, event_id=f"m{n}")
-    steps = [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_ts_")]
-    assert len(steps) == 4
+    assert row.state == "failed" and "now cost $9.0" in (row.note or "")
+    env.sms_event(CONFIRM, event_id="d3")
+    assert _steps(env) == [("kind", "3")]
 
 
 def test_a_press_queues_the_carrier_command_and_records_the_request(env: Env):

@@ -31,6 +31,7 @@ CODES = frozenset(
         "sms_low",
         "sms_out",
         "sms_topped_up",
+        "topup_auto_held",
         "peer_down",
         "peer_up",
         "link_unreachable",

@@ -25,6 +25,32 @@ class BalanceDoc(BaseModel):
     texts: int | None = None
     at: int = 0
     source: Literal["carrier", "manual", "estimate"] = "carrier"
+    # Data left in MB when the carrier reports it (a renewal may restore data but not texts).
+    dataMb: int | None = None
+
+
+class RenewalDoc(BaseModel):
+    """The plan's inferred renewal: local day of month (family zone) and when it was seen."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    day: int = Field(ge=1, le=31)
+    at: int
+
+
+class AutoState(BaseModel):
+    """Automatic top-up bookkeeping. `heldReason` is failed, paused_unconfirmed, paused_failed
+    or limit."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    pausedAt: int | None = None
+    pausedRow: str | None = None
+    # Rows at or before this are ignored by the pause and backoff rules (set by a resume).
+    resumedAt: int = 0
+    heldReason: str | None = None
+    heldAt: int | None = None
+    retryAt: int | None = None
 
 
 class CarrierState(BaseModel):
@@ -49,6 +75,10 @@ class CarrierState(BaseModel):
     level: str = "ok"
     levelSince: int = 0
     levelNotifiedAt: int | None = None
+    # The earliest time the daily check may be queued; `None` falls back to `CHECK_EVERY_S`.
+    nextCheckAt: int | None = None
+    renewal: RenewalDoc | None = None
+    auto: AutoState = AutoState()
 
 
 class Command(BaseModel):
@@ -62,13 +92,13 @@ class Command(BaseModel):
 
 
 class Pack(BaseModel):
-    """One purchasable top-up; `texts` is how many it adds."""
+    """One purchasable top-up; `texts` is how many it adds (`None`: the carrier decides)."""
 
     model_config = ConfigDict(frozen=True)
 
     id: str
     label: str
-    texts: int
+    texts: int | None
     command: Command
 
 
@@ -77,6 +107,7 @@ class Balance(BaseModel):
 
     kind: Literal["balance"] = "balance"
     texts: int | None = None
+    dataMb: int | None = None
 
 
 class TopupOk(BaseModel):
@@ -100,9 +131,11 @@ class LowWarning(BaseModel):
 
 
 class TopupPrompt(BaseModel):
-    """The carrier asked a question in the middle of a top-up; `reply` is the answer to send."""
+    """The carrier asked a question in the middle of a top-up; `reply` is the answer to send.
+    `step` names the question, so each is answered once and in order."""
 
     kind: Literal["topup_prompt"] = "topup_prompt"
+    step: Literal["kind", "size", "confirm"]
     reply: str
 
 
@@ -118,6 +151,9 @@ class Carrier(Protocol):
     name: str
     # Normalized (E.164) senders that are the carrier itself, never a person.
     service_numbers: frozenset[str]
+    # True only once a real top-up exchange is a recorded fixture: one step, a success reply
+    # that parses `TopupOk`, and a following balance showing what was added.
+    auto_topup_ok: bool
 
     def matches(self, sim: SimInfo) -> bool: ...
 
@@ -125,4 +161,4 @@ class Carrier(Protocol):
 
     def topup_packs(self) -> list[Pack]: ...
 
-    def parse(self, sender: str, text: str) -> Event: ...
+    def parse(self, sender: str, text: str, *, expecting_topup: bool = False) -> Event: ...

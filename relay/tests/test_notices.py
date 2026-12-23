@@ -231,7 +231,7 @@ def test_family_settings_defaults_patch_and_validation(
     assert r.json()["settings"] == {
         "notices": {"pager": True},
         "linkChecks": True,
-        "topup": {"mode": "off", "perMonth": 1},
+        "topup": {"mode": "off", "perMonth": 1, "auto": False},
     }
     r = client.patch(
         "/api/family",
@@ -254,7 +254,7 @@ def test_family_settings_defaults_patch_and_validation(
     assert s == {
         "notices": {"pager": False},
         "linkChecks": False,
-        "topup": {"mode": "limited", "perMonth": 3},
+        "topup": {"mode": "limited", "perMonth": 3, "auto": False},
     }
     assert families_store.get_family(world.family_id).settings.topup.perMonth == 3
     # name still patches alone and leaves settings alone

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from pydantic import BaseModel
@@ -22,12 +23,24 @@ from app.store.topups import Refused, TopupDoc
 logger = logging.getLogger("relay.topups")
 
 UNCONFIRMED_AFTER_S = 15 * 60
+# An `unconfirmed` row still accepts a late reply this long.
+REPLY_WINDOW_S = 24 * 3600
 OUTBOX_PREFIX = "ob_cr_tu_"
-# Answers to the carrier's questions inside one top-up: `ob_cr_ts_<topup id>_<n>`.
+# Answers to the carrier's questions inside one top-up: `ob_cr_ts_<topup id>_<step>`.
 STEP_PREFIX = "ob_cr_ts_"
-MAX_STEPS = 4
+STEPS = ("kind", "size", "confirm")
 
-__all__ = ["Refused", "TopupDoc", "allowance", "expire_unconfirmed", "month_bounds", "request"]
+__all__ = [
+    "REPLY_WINDOW_S",
+    "Refused",
+    "TopupDoc",
+    "allowance",
+    "awaiting_reply",
+    "expire_unconfirmed",
+    "month_bounds",
+    "request",
+    "topup_awaited",
+]
 
 
 class Allowance(BaseModel):
@@ -67,7 +80,10 @@ def allowance(bridge: bridges_store.Bridge, *, now: datetime | None = None) -> A
     start, end = month_bounds(bridge.familyId, now)
     used = topups_store.count_between(bridge.id, start, end)
     carrier = registry.get(bridge.carrier.id if bridge.carrier else None)
-    packs = [{"id": p.id, "label": p.label, "texts": p.texts} for p in carrier.topup_packs()]
+    packs = [
+        {"id": p.id, "label": p.label, "texts": p.texts, "textsKnown": p.texts is not None}
+        for p in carrier.topup_packs()
+    ]
     reason: str | None = None
     if mode == "off":
         reason = "top-ups are off for this family"
@@ -84,10 +100,27 @@ def allowance(bridge: bridges_store.Bridge, *, now: datetime | None = None) -> A
     )
 
 
+def topup_awaited(bridge: bridges_store.Bridge, now: int) -> bool:
+    """A top-up is `requested`, or `unconfirmed` for under `REPLY_WINDOW_S`: its reply may arrive."""
+    return any(
+        r.state == "requested"
+        or (r.state == "unconfirmed" and now - int(topups_store.aware(r.at).timestamp()) < REPLY_WINDOW_S)
+        for r in topups_store.list_recent(bridge.id, limit=20)
+    )
+
+
 def request(
-    bridge: bridges_store.Bridge, pack_id: str, by_uid: str, *, now: datetime | None = None
+    bridge: bridges_store.Bridge,
+    pack_id: str,
+    by_uid: str,
+    *,
+    now: datetime | None = None,
+    topup_id: str | None = None,
+    evidence_at: int | None = None,
+    guard: Callable[[list[TopupDoc]], None] | None = None,
 ) -> TopupDoc:
-    """Queues a top-up and returns the `requested` row; raises `Refused` (403, 404 or 409)."""
+    """Queues a top-up and returns the `requested` row; raises `Refused` (403, 404 or 409), or
+    `topups_store.Duplicate` when `topup_id` exists. `guard` runs in the creating transaction."""
     now = now or datetime.now(UTC)
     pack = _pack(bridge, pack_id)
     if pack is None:
@@ -100,7 +133,7 @@ def request(
     if mode == "off":
         raise Refused(403, "top-ups are off for this family")
     start, end = month_bounds(bridge.familyId, now)
-    topup_id = new_id("t_")
+    topup_id = topup_id or new_id("t_")
     doc = topups_store.request(
         bridge.id,
         topup_id,
@@ -112,6 +145,8 @@ def request(
         month_start=start,
         month_end=end,
         limit=limit,
+        evidence_at=evidence_at,
+        guard=guard,
     )
     ob_id = f"{OUTBOX_PREFIX}{topup_id}"
     try:
@@ -133,49 +168,60 @@ def request(
     return topups_store.get(bridge.id, topup_id) or doc
 
 
-def on_reply(bridge: bridges_store.Bridge, event: TopupOk | TopupFailed, now: int) -> None:
-    """The carrier answered a top-up. Settles the newest waiting top-up (a late reply also
-    settles an `unconfirmed` one)."""
+def on_reply(
+    bridge: bridges_store.Bridge, event: TopupOk | TopupFailed, now: int
+) -> TopupDoc | None:
+    """The carrier answered a top-up. Settles the newest `requested` row, else an `unconfirmed`
+    one inside `REPLY_WINDOW_S`; returns the settled row, `None` when nothing was waiting."""
     rows = topups_store.list_recent(bridge.id, limit=20)
     target = next((r for r in rows if r.state == "requested"), None) or next(
-        (r for r in rows if r.state == "unconfirmed"), None
+        (
+            r
+            for r in rows
+            if r.state == "unconfirmed"
+            and now - int(topups_store.aware(r.at).timestamp()) < REPLY_WINDOW_S
+        ),
+        None,
     )
     if target is None:
-        return
+        return None
     if isinstance(event, TopupOk):
-        topups_store.set_state(
+        moved = topups_store.set_state(
             bridge.id, target.id, "confirmed", only_from=("requested", "unconfirmed")
         )
     else:
-        topups_store.set_state(
+        moved = topups_store.set_state(
             bridge.id, target.id, "failed", only_from=("requested", "unconfirmed"),
             note=event.reason[:120] or None,
         )
+    return topups_store.get(bridge.id, target.id) if moved else None
 
 
 def awaiting_reply(bridge_id: str) -> bool:
     return any(r.state == "requested" for r in topups_store.list_recent(bridge_id, limit=5))
 
 
-def on_prompt(bridge: bridges_store.Bridge, phone: str, reply: str) -> bool:
-    """Answers the carrier's question for the waiting top-up; False when none waits or the
-    conversation has run too long (the row then times out as `unconfirmed`)."""
+def on_prompt(bridge: bridges_store.Bridge, phone: str, step: str, reply: str) -> bool:
+    """Answers the carrier's question for the waiting top-up. Each step is answered once and in
+    order; a repeated or out-of-order question gets no answer and the row times out as
+    `unconfirmed`. False when nothing was sent."""
     target = next(
         (r for r in topups_store.list_recent(bridge.id, limit=20) if r.state == "requested"), None
     )
-    if target is None:
+    if target is None or step not in STEPS:
         return False
-    for n in range(1, MAX_STEPS + 1):
-        ob_id = f"{STEP_PREFIX}{target.id}_{n}"
-        if bridge_outbox.get(bridge.id, ob_id) is None:
-            break
-    else:
-        logger.warning("top-up conversation too long bridge=%s topup=%s", bridge.id, target.id)
+    done = [bridge_outbox.get(bridge.id, f"{STEP_PREFIX}{target.id}_{s}") is not None for s in STEPS]
+    at = STEPS.index(step)
+    if not all(done[:at]) or any(done[at:]):
+        logger.warning(
+            "top-up question out of order bridge=%s topup=%s step=%s", bridge.id, target.id, step
+        )
         return False
+    ob_id = f"{STEP_PREFIX}{target.id}_{step}"
     bridge_outbox.enqueue_carrier(bridge, ob_id, phone=phone, text=reply)
     carrier_log.append(
         bridge.id, f"out_{ob_id}", dir="out", party=phone, text=reply, kind="topup",
-        detail=f"{target.pack} step {n}",
+        detail=f"{target.pack} {step}",
     )
     return True
 

@@ -242,8 +242,8 @@ def test_checks_are_due_daily_after_25_parts_after_a_top_up_and_after_sms_failur
     for p in env.pending_checks():
         bridge_outbox.ack(env.bridge.id, p.id, "sent", None, 1)
     env.sms_event("You have 70 texts left.")
-    # A day later.
-    later = now + 7300 + 3700 + 86400 + 10
+    # The daily check is drawn inside tomorrow's waking hours, so it is due within two days.
+    later = now + 7300 + 3700 + 2 * 86400 + 10
     assert env.tick(now=later) == 1
 
 

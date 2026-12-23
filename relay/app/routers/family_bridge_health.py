@@ -6,13 +6,14 @@ Family admin (or super naming the family); a bridge of another family is a 404.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app import topups
+from app import auto_topup, topups
 from app.auth import AuthedUser, Principal, principal_for, require_user
 from app.broker import BrokerClient
 from app.carriers import registry
@@ -195,8 +196,11 @@ class TopupOut(BaseModel):
     id: str
     pack: str
     packLabel: str
-    texts: int
+    # None: the carrier decided what it added.
+    texts: int | None
     by: str
+    # `by == "auto"`: bought by the relay, not by a person.
+    auto: bool
     at: datetime
     # requested | confirmed | failed | unconfirmed (failed does not count against the limit)
     state: str
@@ -215,6 +219,7 @@ class TopupsOut(BaseModel):
     packs: list[dict]
     # Newest first.
     history: list[TopupOut]
+    auto: auto_topup.AutoStatus
 
 
 class RequestTopupRequest(BaseModel):
@@ -223,12 +228,18 @@ class RequestTopupRequest(BaseModel):
     pack: str = Field(min_length=1, max_length=40)
 
 
-def _topups_out(bridge: bridges_store.Bridge) -> TopupsOut:
+def _row_out(row: topups_store.TopupDoc) -> TopupOut:
+    return TopupOut(
+        **row.model_dump(include=set(TopupOut.model_fields) - {"auto"}), auto=row.by == "auto"
+    )
+
+
+def _topups_out(bridge: bridges_store.Bridge, principal: Principal) -> TopupsOut:
     allowance = topups.allowance(bridge)
     return TopupsOut(
         **allowance.model_dump(),
-        history=[TopupOut(**r.model_dump(include=set(TopupOut.model_fields))) for r in
-                 topups_store.list_recent(bridge.id, limit=50)],
+        history=[_row_out(r) for r in topups_store.list_recent(bridge.id, limit=50)],
+        auto=auto_topup.status(bridge, can_resume=principal.role in ("admin", "super")),
     )
 
 
@@ -236,8 +247,8 @@ def _topups_out(bridge: bridges_store.Bridge) -> TopupsOut:
 def get_topups(scope: TopupScope) -> TopupsOut:
     """The policy, this month's count, whether the button may be pressed (and why not) and
     the history."""
-    _, bridge = scope
-    return _topups_out(bridge)
+    principal, bridge = scope
+    return _topups_out(bridge, principal)
 
 
 @router.post("/bridges/{bridge_id}/topup", status_code=201)
@@ -255,4 +266,20 @@ def request_topup(req: RequestTopupRequest, scope: TopupScope) -> TopupOut:
         doc = topups.request(bridge, req.pack, principal.uid)
     except topups.Refused as exc:
         raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
-    return TopupOut(**doc.model_dump(include=set(TopupOut.model_fields)))
+    return _row_out(doc)
+
+
+@router.post(
+    "/bridges/{bridge_id}/topup/auto/resume",
+    dependencies=[Depends(require_family_write_rate_limit)],
+)
+def resume_auto_topup(scope: TopupScope) -> TopupsOut:
+    """Lifts a pause of automatic top-up. Family admin or super; the bridge's owner alone gets
+    403. 409 when it is not paused."""
+    principal, bridge = scope
+    if principal.role not in ("admin", "super"):
+        raise HTTPException(status_code=403, detail="family admin only")
+    if (bridge.carrier.auto.pausedAt if bridge.carrier else None) is None:
+        raise HTTPException(status_code=409, detail="automatic top-up is not paused")
+    auto_topup.resume(bridge, now=int(time.time()))
+    return _topups_out(_fresh(bridge.id), principal)

@@ -4,20 +4,22 @@ from __future__ import annotations
 
 import logging
 import time
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel
 
 from app import alerts as alerts_module
-from app import notices, topups
+from app import auto_topup, clockfmt, notices, topups
 from app.broker import BrokerClient
-from app.carriers import registry, segments
+from app.carriers import registry, schedule, segments
 from app.carriers.base import (
     Balance,
     BalanceDoc,
     CarrierState,
     Event,
     LowWarning,
+    RenewalDoc,
     TopupFailed,
     TopupOk,
     TopupPrompt,
@@ -25,6 +27,7 @@ from app.carriers.base import (
 from app.ids import new_id
 from app.store import bridge_outbox, carrier_log
 from app.store import bridges as bridges_store
+from app.store import topups as topups_store
 from app.store.bridges import Bridge
 
 logger = logging.getLogger("relay.carriers")
@@ -36,6 +39,10 @@ CHECK_MIN_GAP_S = 3600
 # An admin's "check now" is allowed this often (the automatic floor is an hour).
 MANUAL_CHECK_MIN_GAP_S = 300
 UNANSWERED_LIMIT = 3
+# A carrier balance this far above the previous one, with no top-up in between, is a renewal.
+RENEWAL_MIN_RISE_TEXTS = 50
+RENEWAL_MIN_RISE_MB = 50
+RENEWAL_MAX_BRACKET_S = 3 * 86400
 CHECK_PREFIX = "ob_cr_bal_"
 TOPUP_PREFIX = "ob_cr_tu_"
 
@@ -96,6 +103,11 @@ class CarrierView(BaseModel):
     unknownReplies: int
     # Three checks went unanswered: the number is an estimate and the raw replies are worth a look.
     estimateOnly: bool
+    # The earliest the next daily check may be queued, epoch seconds.
+    nextCheckAt: int | None
+    # The plan's inferred renewal day of month (1..31).
+    renewalDay: int | None
+    dataMb: int | None
 
 
 def view(bridge: Bridge) -> CarrierView:
@@ -122,6 +134,9 @@ def view(bridge: Bridge) -> CarrierView:
         lastCheckAt=state.lastCheckAt,
         unknownReplies=state.unknownReplies,
         estimateOnly=estimate_only(state),
+        nextCheckAt=state.nextCheckAt,
+        renewalDay=state.renewal.day if state.renewal else None,
+        dataMb=state.balance.dataMb if state.balance else None,
     )
 
 
@@ -186,7 +201,7 @@ def handle_inbound(
 ) -> str:
     """The reply path: the raw text goes to `carrierLog` and the parsed event is applied."""
     now_s = int(now if now is not None else time.time())
-    event = resolve(bridge).parse(sender, text)
+    event = resolve(bridge).parse(sender, text, expecting_topup=topups.topup_awaited(bridge, now_s))
     created = carrier_log.append(
         bridge.id, f"in_{event_id}", dir="in", party=sender, text=text, kind=event.kind,
         detail=_detail(event),
@@ -194,7 +209,7 @@ def handle_inbound(
     if not created:
         return "carrier_duplicate"
     if isinstance(event, Balance):
-        _apply_balance(bridge, event.texts, now_s, broker)
+        _apply_balance(bridge, event.texts, now_s, broker, data_mb=event.dataMb)
     elif isinstance(event, LowWarning):
         if event.texts is not None:
             _apply_balance(bridge, event.texts, now_s, broker)
@@ -202,7 +217,7 @@ def handle_inbound(
             _mark_check_due(bridge.id)
     elif isinstance(event, (TopupOk, TopupFailed)):
         on_topup_result(bridge, event, now_s, broker)
-    elif isinstance(event, TopupPrompt) and topups.on_prompt(bridge, sender, event.reply):
+    elif isinstance(event, TopupPrompt) and topups.on_prompt(bridge, sender, event.step, event.reply):
         pass
     else:
         bridges_store.update_carrier(
@@ -220,52 +235,100 @@ def _mark_check_due(bridge_id: str) -> None:
     bridges_store.update_carrier(bridge_id, lambda s: s.model_copy(update={"checkDue": True}))
 
 
-def _apply_balance(bridge: Bridge, texts: int | None, now: int, broker: BrokerClient | None) -> None:
-    bridges_store.update_carrier(
-        bridge.id,
-        lambda s: s.model_copy(
-            update={
-                "balance": BalanceDoc(texts=texts, at=now, source="carrier"),
-                "sentSince": 0,
-                "partsSinceCheck": 0,
-                "awaiting": False,
-                "misses": 0,
-                "checkDue": False,
-            }
-        ),
+def _renewal(
+    old: CarrierState, texts: int | None, data_mb: int | None, now: int, rows: list[topups_store.TopupDoc],
+    family_id: str,
+) -> RenewalDoc | None:
+    """A carrier balance well above the previous one with no top-up in between: the plan renewed."""
+    prev = old.balance
+    if prev is None or prev.source == "estimate" or now - prev.at > RENEWAL_MAX_BRACKET_S:
+        return None
+    if any(r.state in topups_store.COUNTED and topups_store.aware(r.at).timestamp() > prev.at for r in rows):
+        return None
+    texts_rose = (
+        texts is not None
+        and prev.texts is not None
+        and texts >= prev.texts - old.sentSince + RENEWAL_MIN_RISE_TEXTS
     )
+    data_rose = (
+        data_mb is not None and prev.dataMb is not None and data_mb >= prev.dataMb + RENEWAL_MIN_RISE_MB
+    )
+    if not (texts_rose or data_rose):
+        return None
+    day = datetime.fromtimestamp(now, tz=clockfmt.zone_for(family_id)).day
+    return RenewalDoc(day=day, at=now)
+
+
+def _apply_balance(
+    bridge: Bridge, texts: int | None, now: int, broker: BrokerClient | None, data_mb: int | None = None
+) -> None:
+    rows = topups_store.list_recent(bridge.id, limit=20)
+    recovered = texts is not None and texts > 0
+
+    def fn(s: CarrierState) -> CarrierState:
+        update: dict = {
+            "balance": BalanceDoc(texts=texts, at=now, source="carrier", dataMb=data_mb),
+            "sentSince": 0,
+            "partsSinceCheck": 0,
+            "awaiting": False,
+            "misses": 0,
+            "checkDue": False,
+        }
+        renewal = _renewal(s, texts, data_mb, now, rows, bridge.familyId)
+        if renewal is not None:
+            update["renewal"] = renewal
+            update["nextCheckAt"] = schedule.next_check_at(
+                now, clockfmt.zone_for(bridge.familyId), renewal
+            )
+        if recovered:
+            lifted = s.auto.pausedAt is not None and now > s.auto.pausedAt
+            update["auto"] = auto_topup.released(s.auto, now, pause=lifted)
+        return s.model_copy(update=update)
+
+    bridges_store.update_carrier(bridge.id, fn)
+    if recovered:
+        alerts_module.resolve_system(bridge.familyId, auto_topup.HELD_CODE, bridge.id)
     evaluate_level(bridge.id, now=now, broker=broker)
+    auto_topup.consider(bridge, now=now, broker=broker)
 
 
 def on_topup_result(
     bridge: Bridge, event: TopupOk | TopupFailed, now: int, broker: BrokerClient | None
 ) -> None:
     """A top-up reply: on `TopupOk` the allowance goes up and a balance check follows."""
-    topups.on_reply(bridge, event, now)
+    row = topups.on_reply(bridge, event, now)
+    if row is None:
+        logger.info("top-up reply with nothing waiting bridge=%s kind=%s", bridge.id, event.kind)
+        return
     if isinstance(event, TopupFailed):
         return
-    carrier = resolve(bridge)
-    packs = carrier.topup_packs()
-    added = event.added if event.added is not None else (packs[0].texts if packs else 0)
+    is_auto = row.by == "auto"
+    added = event.added if event.added is not None else row.texts
 
     def fn(s: CarrierState) -> CarrierState:
+        update: dict = {"checkDue": True, "auto": auto_topup.released(s.auto, now, pause=is_auto)}
         if event.balance is not None:
-            bal = BalanceDoc(texts=event.balance, at=now, source="carrier")
-            return s.model_copy(
-                update={"balance": bal, "sentSince": 0, "partsSinceCheck": 0, "checkDue": True}
+            update.update(
+                balance=BalanceDoc(texts=event.balance, at=now, source="carrier"),
+                sentSince=0,
+                partsSinceCheck=0,
             )
-        base = left_of(s) if s.balance is not None and s.balance.texts is not None else 0
-        bal = BalanceDoc(texts=max(base or 0, 0) + added, at=now, source="estimate")
-        return s.model_copy(
-            update={"balance": bal, "sentSince": 0, "partsSinceCheck": 0, "checkDue": True}
-        )
+        elif added is not None:
+            base = left_of(s) if s.balance is not None and s.balance.texts is not None else 0
+            update.update(
+                balance=BalanceDoc(texts=max(base or 0, 0) + added, at=now, source="estimate"),
+                sentSince=0,
+                partsSinceCheck=0,
+            )
+        return s.model_copy(update=update)
 
     state = bridges_store.update_carrier(bridge.id, fn)
-    left = left_of(state)
+    left = left_of(state) if event.balance is not None or added is not None else None
+    how = " automatically" if is_auto else ""
     text = (
-        f"Bridge phone texts topped up. {left} left."
+        f"Bridge phone texts topped up{how}. {left} left."
         if left is not None
-        else "Bridge phone texts topped up."
+        else f"Bridge phone texts topped up{how}."
     )
     # `resolves` closes the open low alert and writes this one as a handled history row;
     # the out alert is closed by hand (one code per call).
@@ -274,6 +337,7 @@ def on_topup_result(
         broker=broker,
     )
     alerts_module.resolve_system(bridge.familyId, "sms_out", bridge.id)
+    alerts_module.resolve_system(bridge.familyId, auto_topup.HELD_CODE, bridge.id)
     evaluate_level(bridge.id, now=now, broker=broker)
 
 
@@ -374,10 +438,17 @@ def evaluate_level(
             notified = now_s
         if state.level == "out" and target == "low":
             alerts_module.resolve_system(bridge.familyId, "sms_out", bridge.id)
+    # An edge reached on the estimate is worth confirming with the carrier.
+    verify = target in ("low", "out") and state.sentSince > 0
     bridges_store.update_carrier(
         bridge.id,
         lambda s: s.model_copy(
-            update={"level": target, "levelSince": track.since, "levelNotifiedAt": notified}
+            update={
+                "level": target,
+                "levelSince": track.since,
+                "levelNotifiedAt": notified,
+                **({"checkDue": True} if verify else {}),
+            }
         ),
     )
     return target
@@ -417,12 +488,11 @@ def enqueue_check(
         if state.lastCheckAt is not None and now_s - state.lastCheckAt < MANUAL_CHECK_MIN_GAP_S:
             raise CheckRefused(429, "a check was just sent; give the carrier a few minutes")
     else:
-        due = (
-            state.checkDue
-            or state.partsSinceCheck >= CHECK_EVERY_PARTS
-            or state.lastCheckAt is None
-            or now_s - state.lastCheckAt >= CHECK_EVERY_S
-        )
+        if state.nextCheckAt is not None:
+            daily = now_s >= state.nextCheckAt
+        else:
+            daily = state.lastCheckAt is None or now_s - state.lastCheckAt >= CHECK_EVERY_S
+        due = state.checkDue or state.partsSinceCheck >= CHECK_EVERY_PARTS or daily
         if not due:
             return None
         if state.lastCheckAt is not None and now_s - state.lastCheckAt < CHECK_MIN_GAP_S:
@@ -437,6 +507,7 @@ def enqueue_check(
         if manual:
             raise CheckRefused(409, "a check is already waiting for the phone")
         return None
+    zone = clockfmt.zone_for(bridge.familyId)
     ob_id = new_id(CHECK_PREFIX)
     item = bridge_outbox.enqueue_carrier(bridge, ob_id, phone=command.to, text=command.text)
     carrier_log.append(
@@ -451,6 +522,7 @@ def enqueue_check(
                 "partsSinceCheck": 0,
                 "awaiting": True,
                 "misses": s.misses + 1 if s.awaiting else s.misses,
+                "nextCheckAt": schedule.next_check_at(now_s, zone, s.renewal),
             }
         )
 
@@ -469,7 +541,10 @@ def tick(*, now: int | None = None, broker: BrokerClient | None = None) -> int:
             evaluate_level(bridge.id, now=now_s, broker=broker)
             if enqueue_check(bridge, now=now_s) is not None:
                 queued += 1
-            topups.expire_unconfirmed(bridge.id, now=now_s)
+            # An unanswered top-up may still have bought texts: ask the carrier.
+            if topups.expire_unconfirmed(bridge.id, now=now_s):
+                _mark_check_due(bridge.id)
+            auto_topup.consider(bridge, now=now_s, broker=broker)
         except Exception:
             logger.exception("carrier tick failed bridge=%s", bridge.id)
     return queued
