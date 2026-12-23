@@ -106,7 +106,7 @@ stored link and report the title and people without sending anything.
     `sms_low` / `sms_out` notices (pager text: `Bridge phone has 12 texts left.` / `Bridge
     phone is out of texts. SMS pages will not arrive.`). Sends are not blocked on an estimate.
 16. **US Mobile (first carrier).** The service number is set in `relay/app/carriers/usmobile.py`. Balance:
-    `BALANCE`. Top-up: `Top-up text 100` (the only documented pack). The carrier's help pages disagree on
+    `BALANCE`. Top-up: `TOPUP`. The carrier's help pages disagree on
     whether `BALANCE` answers on counted plans and do not publish any reply wording, so the
     parser accepts `<n> texts|text messages|SMS … remaining|left` shapes. Everything else is
     `Unknown` and kept raw. The patterns are provisional until one `BALANCE` and one top-up are sent
