@@ -89,7 +89,7 @@ def test_a_press_queues_the_carrier_command_and_records_the_request(env: Env):
     (item,) = [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_tu_")]
     assert item.id == f"ob_cr_tu_{out['id']}"
     assert (item.kind, item.source, item.to, item.text) == (
-        "send", "sms", {"phone": SERVICE_NUMBER}, "TOPUP",
+        "send", "sms", {"phone": SERVICE_NUMBER}, "TOPUP TEXT 100",
     )
     assert item.msgId is None and item.bid is None
     row = topups_store.get(env.bridge.id, out["id"])

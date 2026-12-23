@@ -1,4 +1,4 @@
-"""US Mobile: `BALANCE` and `TOPUP` to 888-878-1488; `parse` tolerates unknown wording."""
+"""US Mobile: `BALANCE` and `TOPUP TEXT 100` to 888-878-1488; `parse` tolerates unknown wording."""
 
 from __future__ import annotations
 
@@ -80,7 +80,7 @@ class UsMobile:
                 id="text100",
                 label="100 texts",
                 texts=100,
-                command=Command(method="sms", to=SERVICE_NUMBER, text="TOPUP"),
+                command=Command(method="sms", to=SERVICE_NUMBER, text="TOPUP TEXT 100"),
             )
         ]
 

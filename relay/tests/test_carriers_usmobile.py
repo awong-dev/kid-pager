@@ -101,7 +101,7 @@ def test_service_number_and_commands():
     assert cmd is not None and (cmd.method, cmd.to, cmd.text) == ("sms", "+18888781488", "BALANCE")
     (pack,) = C.topup_packs()
     assert pack.id == "text100" and pack.texts == 100
-    assert pack.command.text == "TOPUP" and pack.command.to == "+18888781488"
+    assert pack.command.text == "TOPUP TEXT 100" and pack.command.to == "+18888781488"
 
 
 def test_matches_on_the_sim_name_only():
