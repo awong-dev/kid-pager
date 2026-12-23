@@ -26,6 +26,8 @@ _COUNT_THEN_REMAINING = re.compile(
 _REMAINING_THEN_COUNT = re.compile(
     r"\b(?:remaining|left|available|balance)\b[^0-9\n]{0,40}" + _NUM + r"\s*" + _UNIT + r"\b", re.IGNORECASE
 )
+# "You have -4 TEXTS, 0 MINUTES and 100MB DATA": an overdrawn line reports a negative count.
+_HAVE_COUNT = re.compile(r"\bhave\s+(-?(?:\d{1,3}(?:,\d{3})+|\d+))\s*" + _UNIT + r"\b", re.IGNORECASE)
 _UNLIMITED = re.compile(r"\bunlimited\b[^.\n]{0,20}\b" + _UNIT, re.IGNORECASE)
 _OUT = re.compile(
     r"\b(?:no (?:more )?" + _UNIT + r"|out of " + _UNIT + r"|" + _UNIT
@@ -38,7 +40,7 @@ _OK = re.compile(
 )
 _FAIL = re.compile(
     r"\b(?:fail\w*|unable|declin\w*|insufficient|could not|couldn'?t|error|unsuccessful|invalid"
-    r"|not\s+success\w*|not (?:available|eligible|allowed|enabled))\b",
+    r"|not\s+success\w*|not (?:available|eligible|allowed|enabled)|didn.?t (?:quite )?get that)\b",
     re.IGNORECASE,
 )
 _ADDED = re.compile(
@@ -95,7 +97,11 @@ class UsMobile:
                 )
         if _UNLIMITED.search(text):
             return Balance(texts=None)
-        m = _COUNT_THEN_REMAINING.search(text) or _REMAINING_THEN_COUNT.search(text)
+        m = (
+            _HAVE_COUNT.search(text)
+            or _COUNT_THEN_REMAINING.search(text)
+            or _REMAINING_THEN_COUNT.search(text)
+        )
         if m:
             return Balance(texts=_first_group(m))
         if _OUT.search(text):

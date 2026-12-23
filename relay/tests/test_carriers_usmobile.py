@@ -28,6 +28,15 @@ PROVISIONAL_BALANCE = [
     ("You have no texts remaining on your plan.", 0),
     ("Top up anytime: reply 'Top-up text 100'. You have 30 texts left.", 30),
 ]
+# Recorded from the carrier, 2026-12-22.
+RECORDED_BALANCE = [
+    ("You have 0 TEXTS, 0 MINUTES and 100MB DATA", 0),
+    ("You have -4 TEXTS, 0 MINUTES and 100MB DATA", -4),
+]
+RECORDED_REJECTED = (
+    'Sorry, we didn\'t quite get that. Reply "BALANCE" to check remaining balance or "TOPUP" to add '
+    "Data, Talk & Text."
+)
 PROVISIONAL_UNLIMITED = ["Your plan includes unlimited texts."]
 PROVISIONAL_TOPUP_OK = [
     ("Top-up successful! 100 texts have been added. You now have 145 texts remaining.", 100, 145),
@@ -50,6 +59,15 @@ PROVISIONAL_UNKNOWN = [
 @pytest.mark.parametrize(("text", "texts"), PROVISIONAL_BALANCE)
 def test_provisional_balance_shapes(text: str, texts: int):
     assert C.parse(SENDER, text) == Balance(texts=texts)
+
+
+@pytest.mark.parametrize(("text", "texts"), RECORDED_BALANCE)
+def test_recorded_balance_replies(text: str, texts: int):
+    assert C.parse(SENDER, text) == Balance(texts=texts)
+
+
+def test_recorded_rejection_is_a_failed_topup():
+    assert isinstance(C.parse(SENDER, RECORDED_REJECTED), TopupFailed)
 
 
 @pytest.mark.parametrize(("text", "added", "balance"), PROVISIONAL_TOPUP_OK)
