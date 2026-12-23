@@ -132,9 +132,8 @@ class UsMobile:
     id = "usmobile"
     name = "US Mobile"
     service_numbers = frozenset({SERVICE_NUMBER})
-    # Flips once one complete `TOPUP` conversation is recorded in the tests: it ends in a success
-    # reply that parses `TopupOk`, and a following BALANCE shows what was added.
-    auto_topup_ok = False
+    # The whole `TOPUP` conversation through "Successfully purchased" is recorded in the tests.
+    auto_topup_ok = True
 
     def matches(self, sim: SimInfo) -> bool:
         """SIM name only: an MVNO SIM reports its host network's MCC/MNC."""

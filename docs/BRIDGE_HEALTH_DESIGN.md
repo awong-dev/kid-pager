@@ -149,8 +149,9 @@ stored link and report the title and people without sending anything.
 20. **Switch and gate.** `settings.topup.auto` (default false) is effective only when `mode` is
     not `off` and the bridge's carrier has `auto_topup_ok = True`. A carrier sets that only once
     a complete top-up conversation is a fixture in its tests: every prompt, a final success reply that
-    parses `TopupOk`, and a following `BALANCE` that shows what was added. US Mobile is `False` until
-    one complete `TOPUP` conversation is recorded (decision 16). The automatic path needs no
+    parses `TopupOk`, and a following `BALANCE` that shows what was added. US Mobile is `True`:
+    its conversation is recorded through the success reply (decision 16), and the owner turned it
+    on 2026-12-23 before a post-purchase `BALANCE` was recorded. The automatic path needs no
     knowledge of the steps: it requests a row and the same conversation runs.
 21. **Trigger: the carrier says out.** A purchase needs evidence: a carrier-sourced balance
     (`balance.source == "carrier"`, `texts ≤ 0`, `at` within 2 h) newer than every counted top-up and

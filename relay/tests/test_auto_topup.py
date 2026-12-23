@@ -138,9 +138,9 @@ def test_any_gate_off_means_no_row_on_any_path(
     assert _rows(env) == [] and _tu_items(env) == []
 
 
-def test_the_shipped_carrier_cannot_buy_even_with_everything_else_on(env: Env):
-    _policy(env.world)
-    assert UsMobile.auto_topup_ok is False
+def test_the_shipped_carrier_cannot_buy_with_the_family_switch_off(env: Env):
+    _policy(env.world, auto=False)
+    assert UsMobile.auto_topup_ok is True
     _evidence(env, NOW - 5)
     assert _consider(env) == "off" and _rows(env) == []
 
@@ -571,7 +571,8 @@ def _get(env: Env, headers: dict | None = None) -> dict:
     return r.json()
 
 
-def test_the_topups_payload_carries_the_auto_block(env: Env):
+def test_the_topups_payload_carries_the_auto_block(env: Env, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(UsMobile, "auto_topup_ok", False)
     body = _get(env)
     assert body["packs"] == [{"id": "text100", "label": "100 texts", "texts": 100, "textsKnown": True}]
     assert body["auto"] == {

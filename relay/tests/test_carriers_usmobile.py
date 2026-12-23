@@ -127,9 +127,8 @@ def test_provisional_unknown_is_never_a_guess(text: str):
     assert C.parse(SENDER, text) == Unknown()
 
 
-def test_automatic_top_up_stays_off_until_a_real_exchange_is_recorded():
-    # Flip only with a recorded success reply that ends a full TOPUP conversation that parses `TopupOk` above.
-    assert C.auto_topup_ok is False and registry.GENERIC.auto_topup_ok is False
+def test_automatic_top_up_is_only_for_a_carrier_with_a_recorded_conversation():
+    assert C.auto_topup_ok is True and registry.GENERIC.auto_topup_ok is False
 
 
 def test_service_number_and_commands():
