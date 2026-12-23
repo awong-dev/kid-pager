@@ -76,7 +76,8 @@ object Dispatcher {
     private suspend fun inspect(ctx: Context, link: String?): Outcome {
         if (link.isNullOrBlank()) return Outcome("failed", "no_link", 2)
         val svc = BridgeAccessibilityService.instance ?: return Outcome("failed", "no_accessibility", 2)
-        val r = svc.inspect(link) ?: return Outcome("failed", "ui_changed", 2)
+        val res = svc.inspect(link)
+        val r = res.inspected ?: return Outcome("failed", res.reason ?: "timeout", 2)
         val source = when (Targets.packageForLink(link)) {
             Targets.GVOICE_PKG -> Targets.SOURCE_GVOICE
             Targets.WHATSAPP_PKG -> Targets.SOURCE_WHATSAPP

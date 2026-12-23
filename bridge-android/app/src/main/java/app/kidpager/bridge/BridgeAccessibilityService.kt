@@ -1,10 +1,12 @@
 package app.kidpager.bridge
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.delay
@@ -24,9 +26,13 @@ class BridgeAccessibilityService : AccessibilityService() {
         private val mutex = Mutex()
         private const val POLL_MS = 400L
         private const val SEARCH_TIER2_TIMEOUT_MS = 30_000L
+        private const val SCREEN_ON_TIMEOUT_MS = 3_000L
     }
 
     data class Inspected(val conversationId: String, val title: String?, val isGroup: Boolean, val people: List<String>)
+
+    /** Exactly one of the two is set; `reason` is the ack reason. */
+    class InspectResult(val inspected: Inspected?, val reason: String?)
 
     override fun onServiceConnected() {
         instance = this
@@ -38,87 +44,122 @@ class BridgeAccessibilityService : AccessibilityService() {
     override fun onInterrupt() {}
     override fun onDestroy() { instance = null; super.onDestroy() }
 
-    /** Null on success, else the ack reason (`no_link`, `app_missing`, `ui_changed`, `unverified`, `timeout`). */
-    suspend fun sendViaUi(link: String, text: String): String? = mutex.withLock {
+    /**
+     * Null on success, else the ack reason. `screen_off`, `locked`, `no_window` and `timeout`
+     * mean the phone could not show the app; `no_link`, `app_missing`, `ui_changed` and
+     * `unverified` are about the conversation or the app's UI.
+     */
+    suspend fun sendViaUi(link: String, text: String): String? {
         val pkg = Targets.packageForLink(link) ?: return "no_link"
         val t0 = System.currentTimeMillis()
-        val r: String = withTimeoutOrNull(Targets.TIER2_TIMEOUT_MS) {
-            try {
-                if (!open(link, pkg)) return@withTimeoutOrNull "app_missing"
-                // On back-to-back sends the previous window is still leaving: wait for the target
-                // package to be active and accept only a composer that belongs to it.
-                waitFor(Targets.OPEN_TIMEOUT_MS) { root -> root.takeIf { it.packageName == pkg } }
-                    ?: run { Log.i(TAG, "window missing ms=${System.currentTimeMillis() - t0} ${windowInfo()}"); return@withTimeoutOrNull "ui_changed" }
-                delay(500)
-                composeAndSend(text, t0) { isComposer(it) && it.packageName == pkg }
-            } finally {
-                performGlobalAction(GLOBAL_ACTION_HOME)
-            }
-        } ?: "timeout"
+        val r = driven(Targets.TIER2_TIMEOUT_MS, { it }) {
+            if (!open(link, pkg)) return@driven "app_missing"
+            // On back-to-back sends the previous window is still leaving: wait for the target
+            // package to be active and accept only a composer that belongs to it.
+            waitFor(Targets.OPEN_TIMEOUT_MS) { root -> root.takeIf { it.packageName == pkg } }
+                ?: run { Log.i(TAG, "window missing ms=${System.currentTimeMillis() - t0} ${windowInfo()}"); return@driven "no_window" }
+            delay(500)
+            composeAndSend(text, t0) { isComposer(it) && it.packageName == pkg }
+        }
         Log.i(TAG, "tier2 send $r pkg=${pkg.substringAfterLast('.')}")
         return if (r == "ok") null else r
     }
 
     /** Finds a chat with no deep link (a WhatsApp group) through the chat-list search, then sends. */
-    suspend fun sendViaSearch(pkg: String, title: String, text: String): String? = mutex.withLock {
+    suspend fun sendViaSearch(pkg: String, title: String, text: String): String? {
         val want = title.trim()
-        val r: String = withTimeoutOrNull(SEARCH_TIER2_TIMEOUT_MS) {
-            try {
-                val launch = packageManager.getLaunchIntentForPackage(pkg) ?: return@withTimeoutOrNull "app_missing"
-                startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
-                waitFor(Targets.OPEN_TIMEOUT_MS) { root -> root.takeIf { it.packageName == pkg } }
-                    ?: return@withTimeoutOrNull "ui_changed"
-                delay(500)
-                val search = waitFor(3_000) { root -> findFirst(root) { isWaSearch(it) } }
-                    ?: run { Log.w(TAG, "search button not found"); return@withTimeoutOrNull "ui_changed" }
-                if (!clickUp(search)) { Log.w(TAG, "search not clickable"); return@withTimeoutOrNull "ui_changed" }
-                val field = waitFor(3_000) { root -> findFirst(root) { isComposer(it) } }
-                    ?: run { Log.w(TAG, "search field not found"); return@withTimeoutOrNull "ui_changed" }
-                if (!setText(field, want)) return@withTimeoutOrNull "ui_changed"
-                val row = waitFor(Targets.SEARCH_TIMEOUT_MS) { root ->
-                    findFirst(root) { isWaRow(it, want) && idHas(it, Targets.WA_ROW_NAME_ID_HINTS) }
-                        ?: findFirst(root) { isWaRow(it, want) }
-                } ?: run { Log.w(TAG, "no chat row matches the title"); return@withTimeoutOrNull "no_match" }
-                if (!clickUp(row)) { Log.w(TAG, "row not clickable"); return@withTimeoutOrNull "ui_changed" }
-                // Excludes the search box, which is also editable and still holds the title.
-                composeAndSend(text) { n ->
-                    isComposer(n) && (idHas(n, Targets.WA_COMPOSER_ID_HINTS) || n.text?.toString()?.trim() != want)
-                }
-            } finally {
-                performGlobalAction(GLOBAL_ACTION_HOME)
+        val r = driven(SEARCH_TIER2_TIMEOUT_MS, { it }) {
+            val launch = packageManager.getLaunchIntentForPackage(pkg) ?: return@driven "app_missing"
+            startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            waitFor(Targets.OPEN_TIMEOUT_MS) { root -> root.takeIf { it.packageName == pkg } }
+                ?: run { Log.i(TAG, "window missing ${windowInfo()}"); return@driven "no_window" }
+            delay(500)
+            val search = waitFor(3_000) { root -> findFirst(root) { isWaSearch(it) } }
+                ?: run { Log.w(TAG, "search button not found"); return@driven "ui_changed" }
+            if (!clickUp(search)) { Log.w(TAG, "search not clickable"); return@driven "ui_changed" }
+            val field = waitFor(3_000) { root -> findFirst(root) { isComposer(it) } }
+                ?: run { Log.w(TAG, "search field not found"); return@driven "ui_changed" }
+            if (!setText(field, want)) return@driven "ui_changed"
+            val row = waitFor(Targets.SEARCH_TIMEOUT_MS) { root ->
+                findFirst(root) { isWaRow(it, want) && idHas(it, Targets.WA_ROW_NAME_ID_HINTS) }
+                    ?: findFirst(root) { isWaRow(it, want) }
+            } ?: run { Log.w(TAG, "no chat row matches the title"); return@driven "no_match" }
+            if (!clickUp(row)) { Log.w(TAG, "row not clickable"); return@driven "ui_changed" }
+            // Excludes the search box, which is also editable and still holds the title.
+            composeAndSend(text) { n ->
+                isComposer(n) && (idHas(n, Targets.WA_COMPOSER_ID_HINTS) || n.text?.toString()?.trim() != want)
             }
-        } ?: "timeout"
+        }
         Log.i(TAG, "tier2 search-send $r pkg=${pkg.substringAfterLast('.')}")
         return if (r == "ok") null else r
     }
 
-    /** Null when the conversation did not open. */
-    suspend fun inspect(link: String): Inspected? = mutex.withLock {
-        val pkg = Targets.packageForLink(link) ?: return null
+    /** The conversation as the app shows it, or the reason the app could not be shown. */
+    suspend fun inspect(link: String): InspectResult {
+        val pkg = Targets.packageForLink(link) ?: return InspectResult(null, "no_link")
         val convId = Targets.conversationIdFromLink(link) ?: link
-        withTimeoutOrNull(Targets.TIER2_TIMEOUT_MS) {
-            try {
-                if (!open(link, pkg)) return@withTimeoutOrNull null
-                waitFor(Targets.OPEN_TIMEOUT_MS) { root -> root.takeIf { it.packageName == pkg } } ?: return@withTimeoutOrNull null
-                // Google Chat's message stream is still empty 1.5 s after the window opens.
-                delay(3_000)
-                val root = rootInActiveWindow ?: return@withTimeoutOrNull null
-                val title = findFirst(root) { n -> idHas(n, Targets.TITLE_ID_HINTS) && !n.text.isNullOrBlank() }?.text?.toString()
-                    ?: root.window?.title?.toString()
-                val people = LinkedHashSet<String>()
-                collect(root) { n -> idHas(n, Targets.SENDER_ID_HINTS) && !n.text.isNullOrBlank() }
-                    .forEach { people += it.text.toString().trim() }
-                // Chat ids are bare (no `dm/`/`room/` prefix), so the kind comes from the link itself.
-                val isGroup = when (Targets.CHAT_LINK_ID.find(link)?.groupValues?.get(1)) {
-                    "room", "space" -> true
-                    "dm" -> false
-                    else -> people.size > 1
-                }
-                Inspected(convId, title, isGroup, people.take(64))
-            } finally {
-                performGlobalAction(GLOBAL_ACTION_HOME)
+        val fail = { reason: String -> InspectResult(null, reason) }
+        return driven(Targets.TIER2_TIMEOUT_MS, fail) {
+            if (!open(link, pkg)) return@driven fail("app_missing")
+            waitFor(Targets.OPEN_TIMEOUT_MS) { root -> root.takeIf { it.packageName == pkg } }
+                ?: run { Log.i(TAG, "window missing ${windowInfo()}"); return@driven fail("no_window") }
+            // Google Chat's message stream is still empty 1.5 s after the window opens.
+            delay(3_000)
+            val root = rootInActiveWindow?.takeIf { it.packageName == pkg }
+                ?: run { Log.i(TAG, "window lost ${windowInfo()}"); return@driven fail("no_window") }
+            // Most specific id first: the bare `title` hint also matches unrelated views.
+            val title = Targets.TITLE_ID_HINTS.firstNotNullOfOrNull { hint ->
+                findFirst(root) { n -> idHas(n, listOf(hint)) && !n.text.isNullOrBlank() }?.text?.toString()
+            } ?: root.window?.title?.toString()
+            val people = LinkedHashSet<String>()
+            collect(root) { n -> idHas(n, Targets.SENDER_ID_HINTS) && !n.text.isNullOrBlank() }
+                .forEach { people += it.text.toString().trim() }
+            // Chat ids are bare (no `dm/`/`room/` prefix), so the kind comes from the link itself.
+            val isGroup = when (Targets.CHAT_LINK_ID.find(link)?.groupValues?.get(1)) {
+                "room", "space" -> true
+                "dm" -> false
+                else -> people.size > 1
             }
-        }.also { Log.i(TAG, "inspect conv=$convId title=${it?.title ?: "-"} people=${it?.people?.size ?: 0}") }
+            InspectResult(Inspected(convId, title, isGroup, people.take(64)), null)
+        }.also {
+            Log.i(TAG, "inspect conv=$convId reason=${it.reason ?: "-"} title=${it.inspected?.title ?: "-"} people=${it.inspected?.people?.size ?: 0}")
+        }
+    }
+
+    /**
+     * Runs one tier-2 action alone, with the screen on, and goes Home afterwards. `fail` builds
+     * the result for a phone that cannot show an app (`screen_off`, `locked`) or ran out of time.
+     */
+    private suspend fun <T : Any> driven(timeoutMs: Long, fail: (String) -> T, block: suspend () -> T): T = mutex.withLock {
+        val wake = wakeScreen(timeoutMs + SCREEN_ON_TIMEOUT_MS)
+        try {
+            when {
+                !awaitScreenOn() -> { Log.w(TAG, "screen did not turn on"); fail("screen_off") }
+                getSystemService(KeyguardManager::class.java).isKeyguardLocked -> { Log.w(TAG, "keyguard is up"); fail("locked") }
+                else -> withTimeoutOrNull(timeoutMs) {
+                    try { block() } finally { performGlobalAction(GLOBAL_ACTION_HOME) }
+                } ?: fail("timeout")
+            }
+        } finally {
+            if (wake.isHeld) wake.release()
+        }
+    }
+
+    /** No app window is active while the display sleeps, so tier 2 lights it first. */
+    @Suppress("DEPRECATION")
+    private fun wakeScreen(holdMs: Long): PowerManager.WakeLock =
+        getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP, "kidpager:tier2")
+            .apply { setReferenceCounted(false); acquire(holdMs) }
+
+    private suspend fun awaitScreenOn(): Boolean {
+        val pm = getSystemService(PowerManager::class.java)
+        val end = System.currentTimeMillis() + SCREEN_ON_TIMEOUT_MS
+        while (!pm.isInteractive) {
+            if (System.currentTimeMillis() >= end) return false
+            delay(100)
+        }
+        return true
     }
 
     /** Returns "ok" or an ack reason. */

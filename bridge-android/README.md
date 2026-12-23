@@ -103,6 +103,12 @@ heartbeat, so installing WhatsApp after pairing is picked up on the next heartbe
    is on screen).
 
 Tier 2 notes:
+- **Screen.** Every tier-2 action (send or `inspect`, any app) first turns the display on with a
+  wake lock, since no app window is active while it sleeps. Acks `screen_off` (the display stayed
+  dark: check Settings → Apps → Special app access → Turn screen on), `locked` (a keyguard is up:
+  screen lock must be **None**), `no_window` (the app never came to the front) and `timeout` are
+  about the phone, not the conversation; `ui_changed` means the app was in front and a
+  selector missed. The screen wake is not yet verified on a phone.
 - **Ban risk.** Tier 2 drives the WhatsApp UI with the accessibility service. WhatsApp's terms
   forbid automation and its anti-abuse systems have banned accounts for far less; keep this
   account disposable (a second SIM, not the family's main number). Tier 1 (the notification
@@ -147,6 +153,8 @@ window ends. The target must be https with a CA the phone trusts. Pure rules: `M
 | `RECEIVE_BOOT_COMPLETED` | `BootReceiver` restarts the service |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | setup button |
 | `POST_NOTIFICATIONS` | the service notification and the re-pair alert |
+| `WAKE_LOCK` | `BridgeService` holds a partial wake lock while it runs, so the outbox poll, heartbeat and event upload keep time when the phone is off its charger; tier 2 takes a screen wake lock per action |
+| `TURN_SCREEN_ON` | tier 2 lights the display before it opens a chat app |
 | `INTERNET` | `RelayClient` |
 | `<queries>` for the Chat, Voice and WhatsApp packages | `Status.whatsappPackage` and `getLaunchIntentForPackage` (package visibility, API 30+) |
 

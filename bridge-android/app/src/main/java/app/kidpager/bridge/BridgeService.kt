@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,11 @@ class BridgeService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private lateinit var outbox: OutboxWorker
+    /**
+     * Held for the life of the service: without it a phone off its charger suspends the CPU, and
+     * the outbox poll, the heartbeat timer and a half-sent event batch wait for the next wake-up.
+     */
+    private var cpu: PowerManager.WakeLock? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -64,6 +70,9 @@ class BridgeService : Service() {
             startForeground(Notifications.ID_SERVICE, n)
         }
         running = true
+        cpu = getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "kidpager:bridge")
+            .apply { setReferenceCounted(false); acquire() }
         outbox = OutboxWorker(this, scope)
         outbox.start()
         EventQueue.start(this)
@@ -82,6 +91,7 @@ class BridgeService : Service() {
     override fun onDestroy() {
         running = false
         scope.cancel()
+        cpu?.takeIf { it.isHeld }?.release()
         Log.w(TAG, "destroyed")
         super.onDestroy()
     }

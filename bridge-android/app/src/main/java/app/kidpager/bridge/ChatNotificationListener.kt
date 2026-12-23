@@ -5,19 +5,25 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
 
 /**
  * Turns MessagingStyle notifications from Google Chat, Google Voice and WhatsApp into bridge
  * events and caches each conversation's reply action. Other notifications are ignored.
  */
 class ChatNotificationListener : NotificationListenerService() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + serial)
 
     companion object {
         private const val TAG = "listener"
+        /**
+         * One thread for every listener instance: notifications are handled in the order they
+         * were posted, so a busy conversation's messages are spooled in order.
+         */
+        private val serial = Executors.newSingleThreadExecutor { r -> Thread(r, "listener").apply { isDaemon = true } }.asCoroutineDispatcher()
         @Volatile var connected = false
             private set
         /** Process-wide so it survives a listener rebind. */
