@@ -16,8 +16,8 @@ import Stack from "@mui/material/Stack";
 import Typography from "@mui/material/Typography";
 
 import { ApiError } from "@/lib/api";
-import { getTopups, requestTopup } from "@/lib/bridges";
-import type { TopupRow, TopupsOut } from "@/lib/types";
+import { getTopups, requestTopup, resumeAutoTopup } from "@/lib/bridges";
+import type { AutoTopupStatus, TopupRow, TopupsOut } from "@/lib/types";
 import { useFullScreenDialog } from "@/lib/useFullScreenDialog";
 
 const POLL_MS = 10_000;
@@ -30,6 +30,41 @@ function policyText(t: TopupsOut): string {
   if (t.mode === "off") return "Top-ups are off for this family.";
   if (t.mode === "unlimited") return `Top-ups are unlimited. ${t.used} used this month.`;
   return `${t.used} of ${t.perMonth ?? "?"} top-ups used this month.`;
+}
+
+const HELD_TEXT: Record<string, string> = {
+  paused_unconfirmed: "the last one got no clear reply from the carrier",
+  paused_failed: "the last three failed",
+};
+
+/** One line about automatic top-up, or null when there is nothing to say (also for a relay that
+ * sends no `auto` block). Compact mode (alert card) shows only the paused line. */
+export function autoStatusLine(auto: AutoTopupStatus | undefined, compact = false): string | null {
+  if (!auto) return null;
+  if (auto.paused) {
+    const why = (auto.heldReason && HELD_TEXT[auto.heldReason]) || null;
+    return why ? `Automatic top-up paused: ${why}.` : "Automatic top-up paused.";
+  }
+  if (compact) return null;
+  const cap = auto.cap ?? "?";
+  if (auto.enabled && !auto.available) {
+    return auto.unavailableReason
+      ? `Automatic top-up unavailable: ${auto.unavailableReason}.`
+      : "Automatic top-up unavailable.";
+  }
+  if (auto.heldReason === "failed" && auto.retryAt) {
+    return `Automatic top-up retries after ${new Date(auto.retryAt).toLocaleString()}.`;
+  }
+  if (auto.heldReason === "limit") {
+    return `Automatic top-ups for this month are used (${auto.usedAuto} of ${cap}).`;
+  }
+  if (auto.active) return `Automatic top-up is on (${auto.usedAuto} of ${cap} this month).`;
+  return null;
+}
+
+/** Pack size as `textsKnown` allows: an unknown size (or an older relay's number) never prints null. */
+export function packKnownTexts(p: { texts: number | null; textsKnown?: boolean }): number | null {
+  return p.texts !== null && p.textsKnown !== false ? p.texts : null;
 }
 
 const STATE_COLOR: Record<string, "default" | "success" | "error" | "warning"> = {
@@ -46,6 +81,7 @@ function HistoryRow({ row }: { row: TopupRow }) {
         {new Date(row.at).toLocaleString()}
       </Typography>
       <Typography variant="body2">{row.packLabel}</Typography>
+      {row.auto && <Chip size="small" variant="outlined" label="auto" />}
       <Chip size="small" variant="outlined" color={STATE_COLOR[row.state] ?? "default"} label={row.state} />
       {row.note && (
         <Typography variant="caption" color="text.secondary">
@@ -68,7 +104,7 @@ export default function BridgeTopups({
   const fullScreen = useFullScreenDialog();
   const [data, setData] = useState<TopupsOut | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ id: string; label: string; texts: number } | null>(null);
+  const [confirm, setConfirm] = useState<{ id: string; label: string; texts: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialogError, setDialogError] = useState<string | null>(null);
 
@@ -105,9 +141,22 @@ export default function BridgeTopups({
     }
   }
 
+  async function resume() {
+    setBusy(true);
+    setError(null);
+    try {
+      setData(await resumeAutoTopup(bridgeId));
+    } catch (e) {
+      setError(errText(e, "Could not resume automatic top-up"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (error) return <Alert severity="error">{error}</Alert>;
   if (!data) return null;
   const pack = data.packs[0];
+  const autoLine = autoStatusLine(data.auto, compact);
 
   return (
     <Stack spacing={0.75}>
@@ -117,6 +166,18 @@ export default function BridgeTopups({
           {policyText(data)}
         </Typography>
       )}
+      {autoLine && (
+        <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
+          <Typography variant="body2" color="text.secondary">
+            {autoLine}
+          </Typography>
+          {data.auto?.paused && data.auto.canResume && (
+            <Button size="small" variant="outlined" disabled={busy} onClick={() => void resume()}>
+              Resume
+            </Button>
+          )}
+        </Stack>
+      )}
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
         {pack && (
           <Button
@@ -125,10 +186,10 @@ export default function BridgeTopups({
             disabled={!data.allowed}
             onClick={() => {
               setDialogError(null);
-              setConfirm({ id: pack.id, label: pack.label, texts: pack.texts });
+              setConfirm({ id: pack.id, label: pack.label, texts: packKnownTexts(pack) });
             }}
           >
-            Top up {pack.label}
+            {packKnownTexts(pack) === null ? "Top up" : `Top up ${pack.label}`}
           </Button>
         )}
         {!data.allowed && data.reason && (
@@ -146,7 +207,7 @@ export default function BridgeTopups({
       )}
 
       <Dialog fullScreen={fullScreen} open={confirm !== null} onClose={() => (busy ? undefined : setConfirm(null))} maxWidth="xs">
-        <DialogTitle>Top up {confirm?.label}?</DialogTitle>
+        <DialogTitle>{confirm?.texts == null ? "Top up?" : `Top up ${confirm.label}?`}</DialogTitle>
         <DialogContent>
           {dialogError && (
             <Alert severity="error" sx={{ mb: 1 }}>
@@ -154,8 +215,9 @@ export default function BridgeTopups({
             </Alert>
           )}
           <DialogContentText>
-            This buys {confirm?.texts} texts on the {carrierName ?? "carrier"} account for this phone. The
-            carrier charges the account&apos;s payment method.
+            {confirm?.texts == null
+              ? `This asks ${carrierName ?? "the carrier"} for a top-up. The carrier decides what it adds and charges the account's payment method.`
+              : `This buys ${confirm.texts} texts on the ${carrierName ?? "carrier"} account for this phone. The carrier charges the account's payment method.`}
           </DialogContentText>
         </DialogContent>
         <DialogActions>

@@ -4,6 +4,12 @@
 
 import { useState } from "react";
 import Alert from "@mui/material/Alert";
+import Button from "@mui/material/Button";
+import Dialog from "@mui/material/Dialog";
+import DialogActions from "@mui/material/DialogActions";
+import DialogContent from "@mui/material/DialogContent";
+import DialogContentText from "@mui/material/DialogContentText";
+import DialogTitle from "@mui/material/DialogTitle";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import FormHelperText from "@mui/material/FormHelperText";
 import MenuItem from "@mui/material/MenuItem";
@@ -14,23 +20,30 @@ import TextField from "@mui/material/TextField";
 import { ApiError, api } from "@/lib/api";
 import { familyQuery } from "@/lib/family-context";
 import type { FamilyDoc, FamilySettingsDoc } from "@/lib/types";
+import { useFullScreenDialog } from "@/lib/useFullScreenDialog";
 
 export const DEFAULT_FAMILY_SETTINGS: FamilySettingsDoc = {
   notices: { pager: true },
   linkChecks: true,
-  topup: { mode: "off", perMonth: 1 },
+  topup: { mode: "off", perMonth: 1, auto: false },
 };
 
 type Patch = {
   notices?: { pager?: boolean };
   linkChecks?: boolean;
-  topup?: { mode?: FamilySettingsDoc["topup"]["mode"]; perMonth?: number };
+  topup?: { mode?: FamilySettingsDoc["topup"]["mode"]; perMonth?: number; auto?: boolean };
 };
 
 const TOPUP_OPTIONS = ["off", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "unlimited"];
 
 function topupValue(t: FamilySettingsDoc["topup"]): string {
   return t.mode === "limited" ? String(t.perMonth) : t.mode;
+}
+
+/** The relay buys at most 3 a month in unlimited mode, else the monthly limit. */
+export function autoConfirmText(t: FamilySettingsDoc["topup"]): string {
+  const cap = t.mode === "limited" ? t.perMonth : 3;
+  return `Each top-up charges the carrier account's payment method. The relay buys only after the carrier says the line is out of texts, at most ${cap} a month, and pauses if a purchase can't be confirmed.`;
 }
 
 export default function FamilySettingsSection({
@@ -43,6 +56,8 @@ export default function FamilySettingsSection({
   const s = settings ?? DEFAULT_FAMILY_SETTINGS;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [confirmAuto, setConfirmAuto] = useState(false);
+  const fullScreen = useFullScreenDialog();
 
   async function save(patch: Patch) {
     setBusy(true);
@@ -102,6 +117,42 @@ export default function FamilySettingsSection({
           </MenuItem>
         ))}
       </TextField>
+      <div>
+        <FormControlLabel
+          control={
+            <Switch
+              checked={s.topup.auto ?? false}
+              disabled={busy || s.topup.mode === "off"}
+              onChange={(e) => {
+                if (e.target.checked) setConfirmAuto(true);
+                else void save({ topup: { auto: false } });
+              }}
+            />
+          }
+          label="Buy texts automatically when the bridge phone runs out"
+        />
+        <FormHelperText sx={{ mt: -0.5, ml: 6 }}>
+          Asks the carrier for the balance once a day at a varying time.
+        </FormHelperText>
+      </div>
+      <Dialog fullScreen={fullScreen} open={confirmAuto} onClose={() => setConfirmAuto(false)} maxWidth="xs">
+        <DialogTitle>Turn on automatic top-up?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>{autoConfirmText(s.topup)}</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirmAuto(false)}>Cancel</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              setConfirmAuto(false);
+              void save({ topup: { auto: true } });
+            }}
+          >
+            Turn on
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   );
 }

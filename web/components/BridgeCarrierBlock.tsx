@@ -41,6 +41,14 @@ export function textsLeftLabel(c: CarrierView): string {
   return `${c.texts}${c.source ? ` (${SOURCE_LABELS[c.source]})` : ""}`;
 }
 
+/** Lines about the jittered check and the inferred renewal; empty for a relay that sends neither. */
+export function scheduleLines(c: CarrierView): string[] {
+  const out: string[] = [];
+  if (c.nextCheckAt) out.push(`Next check after ${new Date(c.nextCheckAt * 1000).toLocaleString()}`);
+  if (c.renewalDay) out.push(`Plan renews around day ${c.renewalDay}`);
+  return out;
+}
+
 export default function BridgeCarrierBlock({ bridgeId, carrier }: { bridgeId: string; carrier: CarrierView }) {
   const fullScreen = useFullScreenDialog();
   const [out, setOut] = useState<CarrierOut | null>(null);
@@ -113,12 +121,20 @@ export default function BridgeCarrierBlock({ bridgeId, carrier }: { bridgeId: st
         <Typography variant="body2">{c.manual ? "chosen by hand" : `matched: ${c.name}`}</Typography>
       </Stack>
       <Stack direction="row" spacing={1} useFlexGap sx={{ alignItems: "center", flexWrap: "wrap" }}>
-        <Typography variant="body2">Texts left: {textsLeftLabel(c)}</Typography>
+        <Typography variant="body2">
+          Texts left: {textsLeftLabel(c)}
+          {c.dataMb != null ? `, ${c.dataMb} MB data` : ""}
+        </Typography>
         {level && <Chip size="small" color={level} label={c.level === "out" ? "out of texts" : "low"} />}
         <Typography variant="caption" color="text.secondary">
           {c.lastCheckAt ? `checked ${formatRelativeAge(c.lastCheckAt * 1000)}` : "never checked"}
         </Typography>
       </Stack>
+      {scheduleLines(c).map((l) => (
+        <Typography key={l} variant="caption" color="text.secondary">
+          {l}
+        </Typography>
+      ))}
       {c.estimateOnly && (
         <Typography variant="caption" color="text.secondary">
           The carrier has not answered the last three checks, so this number is an estimate. See the log for what it

@@ -185,3 +185,5 @@ export const getTopups = (id: string) => api.get<TopupsOut>(`/family/bridges/${s
 
 export const requestTopup = (id: string, pack: string) =>
   api.post<TopupRow>(`/family/bridges/${seg(id)}/topup${familyQuery()}`, { pack });
+export const resumeAutoTopup = (id: string) =>
+  api.post<TopupsOut>(`/family/bridges/${seg(id)}/topup/auto/resume${familyQuery()}`, {});

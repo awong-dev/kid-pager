@@ -103,6 +103,7 @@ const SYSTEM_TITLES: Record<string, string> = {
   sms_low: "Texts running low",
   sms_out: "Out of texts",
   sms_topped_up: "Texts topped up",
+  topup_auto_held: "Automatic top-up held",
   peer_down: "Server unreachable",
   peer_up: "Server restored",
   link_unreachable: "Chat link unreachable",
@@ -385,7 +386,7 @@ export default function AlertCard({ alert }: { alert: AlertRow }) {
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
               {alert.preview}
             </Typography>
-            {!handled && (alert.code === "sms_low" || alert.code === "sms_out") && alert.key && (
+            {!handled && (alert.code === "sms_low" || alert.code === "sms_out" || alert.code === "topup_auto_held") && alert.key && (
               <Stack sx={{ mt: 1 }}>
                 <BridgeTopups bridgeId={alert.key} compact />
               </Stack>

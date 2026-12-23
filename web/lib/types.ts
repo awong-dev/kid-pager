@@ -34,7 +34,8 @@ export interface UserDoc {
 export interface FamilySettingsDoc {
   notices: { pager: boolean };
   linkChecks: boolean;
-  topup: { mode: "off" | "limited" | "unlimited"; perMonth: number };
+  // `auto` is absent on docs written before automatic top-up.
+  topup: { mode: "off" | "limited" | "unlimited"; perMonth: number; auto?: boolean };
 }
 
 export interface FamilyDoc {
@@ -371,6 +372,10 @@ export interface CarrierView {
   lastCheckAt: number | null;
   unknownReplies: number;
   estimateOnly: boolean;
+  // Absent from a relay without automatic top-up.
+  nextCheckAt?: number | null;
+  renewalDay?: number | null;
+  dataMb?: number | null;
 }
 
 export interface CarrierChoice {
@@ -400,8 +405,10 @@ export interface TopupRow {
   id: string;
   pack: string;
   packLabel: string;
-  texts: number;
+  texts: number | null;
   by: string;
+  /** `by === "auto"`; absent from an older relay. */
+  auto?: boolean;
   at: string;
   // requested | confirmed | failed | unconfirmed (failed does not count)
   state: "requested" | "confirmed" | "failed" | "unconfirmed" | string;
@@ -414,8 +421,24 @@ export interface TopupsOut {
   used: number;
   allowed: boolean;
   reason: string | null;
-  packs: { id: string; label: string; texts: number }[];
+  packs: { id: string; label: string; texts: number | null; textsKnown?: boolean }[];
   history: TopupRow[];
+  /** Absent from an older relay: show no automatic top-up UI. */
+  auto?: AutoTopupStatus;
+}
+
+export interface AutoTopupStatus {
+  enabled: boolean;
+  available: boolean;
+  unavailableReason: string | null;
+  active: boolean;
+  paused: boolean;
+  pausedAt: string | null;
+  heldReason: "failed" | "paused_unconfirmed" | "paused_failed" | "limit" | string | null;
+  retryAt: string | null;
+  cap: number | null;
+  usedAuto: number;
+  canResume: boolean;
 }
 
 export interface BridgeRow {
