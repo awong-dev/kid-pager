@@ -796,9 +796,8 @@ stays" free.
 the framebuffer, then calls the existing diff-based partial refresh — only rows that changed are
 sent, so a status-bar-only change costs one 10-row window. The 20-partial/1-full cadence stays, but
 the full refresh is **not taken for messages arriving into an already-open Chat**: it is deferred to
-the moment the UI-awake window lapses. The one exception is a message that **changes the screen**, e.g. greeting → Chat: a
-partial refresh there leaves the old screen ghosted under the message, so `ui_incoming()` takes a
-full refresh for that first message only. The Chat screen has no key-hint footer; rows have 2 px
+the moment the UI-awake window lapses. An incoming message never changes the screen, so
+`ui_incoming()` is always a partial. The Chat screen has no key-hint footer; rows have 2 px
 of leading instead.
 
 **Status bar** (10 px, always 1×): `[signal 0–4 bars] [link ok|x] [unsent n]
@@ -867,11 +866,11 @@ enter send   esc back   ^v history
 
 At 2× the body shows 4 rows of 24 columns; long messages wrap and are scrolled like any other row.
 
-**Incoming message while asleep or on Home.** The current behaviour, generalised: the chat for that
-sender is pushed with the new message at the bottom, the partial refresh completes, `shown` is
-published. **Incoming while the user is typing or on another screen**: a one-line toast (`new:
-mom`) and the unread count; the screen is not stolen. *(see rationale: clobbering a half-typed
-reply to show the message it is replying to is the one UI failure a 10-year-old will not forgive.)*
+**Incoming message.** The screen is never switched. If the sender's chat is already open, the
+message is repainted into it and `shown` is published. Anywhere else, asleep and Home included: a
+one-line toast (`new: mom`) and the unread count; `shown` waits until the chat is opened. A chat
+with notifications off gets no toast and stays out of the unread count. *(see rationale:
+clobbering a half-typed reply is the one UI failure a 10-year-old will not forgive.)*
 
 **New message → pick recipient (requirement 4).** The approved contacts from the book, with the
 default first and an icon for the delivery hint; pending/rejected entries are listed greyed and are

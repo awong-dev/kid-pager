@@ -380,6 +380,16 @@ void scr_chat_set_peer(const char *alias)
     }
 }
 
+bool scr_chat_peer_is(const char *alias)
+{
+    if (!alias || alias[0] == '\0') {
+        return s_peer[0] == '\0';
+    }
+    char eff[BOOK_ALIAS_MAX];
+    resolve_effective_peer(eff, sizeof(eff));
+    return strcmp(eff, alias) == 0;
+}
+
 // ui_push() fires on_event(UI_EVT_ENTER), which resets the composer; the peer is set after so
 // mark_visible_read() sees it.
 void scr_chat_open_peer(const char *alias)

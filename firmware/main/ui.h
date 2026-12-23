@@ -76,6 +76,9 @@ void scr_chat_open_peer(const char *alias);
  * reset only when the peer changes. */
 void scr_chat_set_peer(const char *alias);
 
+/* True if the chat's peer is `alias` (NULL or "" = the default peer). */
+bool scr_chat_peer_is(const char *alias);
+
 /* Brings up the panel and the CardKB I2C bus and sets the stack to [Home]. Returns false if the
  * panel is dead; every ui_* call then degrades to a no-op. */
 bool ui_init(void);
@@ -157,8 +160,9 @@ void ui_set_crash_indicator(bool show);
 void ui_on_button_short(void);
 void ui_on_button_long(void);
 
-/* Asleep, on Home or in Chat: shows Chat on `from`, renders, returns true; only then may the caller
- * call msg_mark_shown(). Otherwise toasts and returns false (PROTOCOL.md §4.1 rule 2). */
+/* Chat already open on `from`: repaints it and returns true; only then may the caller call
+ * msg_mark_shown(). Otherwise keeps the current screen, toasts and returns false (PROTOCOL.md §4.1
+ * rule 2). Never switches screens. */
 bool ui_incoming(const char *from, bool was_asleep);
 
 /* Transient one-row toast (partial refresh of rows 96..110, above the footer); the next

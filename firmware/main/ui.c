@@ -18,6 +18,7 @@
 #include "board.h"
 #include "buzzer.h"
 #include "haptic.h"
+#include "chatmute.h"
 
 #include <string.h>
 #include <stdio.h>
@@ -279,7 +280,10 @@ static void count_unread_unsent(int *unread, int *unsent)
         uint8_t dir = m->dir;
         uint8_t ack = m->ack_state;
         if (dir == (uint8_t) MSG_DIR_DOWN && ack != MSG_ACK_READ) {
-            (*unread)++;
+            // a muted chat ("Notifications: off") stays out of the count and off the LED
+            if (!chatmute_is_muted(m->from)) {
+                (*unread)++;
+            }
         } else if (dir == (uint8_t) MSG_DIR_UP && ack == MSG_ACK_UP_PENDING) {
             (*unsent)++;
         }
@@ -551,50 +555,31 @@ void ui_on_button_long(void)
 
 bool ui_incoming(const char *from, bool was_asleep)
 {
-    const ui_screen_t *top = ui_top();
-    // Chat already on top also steals: the message is repainted into the open view
-    bool steal = was_asleep || top == NULL || top == &g_scr_home || top == &g_scr_greeting ||
-                 top == &g_scr_chat;
-
-    if (!steal) {
-        char toast[40];
-        char disp[24];
-        snprintf(toast, sizeof(toast), "new: %s", from ? book_display_name(from, disp, sizeof(disp)) : "?");
-        ui_show_toast(toast);
-        return false;
-    }
-
+    (void) was_asleep;
     // this path paints synchronously and bypasses ui_render(), so it powers the rail itself
     ui_ensure_powered();
 
-    // no scr_chat_mark_visible_read() here: this path acks `shown`, not `read`
-    bool was_greeting = (top == &g_scr_greeting);
-    bool switched = (top != &g_scr_chat); // whole-screen change
-    if (top == &g_scr_greeting) {
-        // replace rather than push, so popping Chat lands on Home
-        ui_replace(&g_scr_chat);
-    } else if (top != &g_scr_chat) {
-        ui_push(&g_scr_chat);
-    }
-    // Always switch Chat to `from`, so the caller's `shown` ack is true; an in-progress reply to a
-    // different peer is interrupted, the same peer's is not.
-    scr_chat_set_peer(from);
-    gfx_clear();
-    draw_status_bar();
-    if (g_scr_chat.render) {
-        g_scr_chat.render();
-    }
-    if (was_greeting) {
-        // a partial over the large greeting text leaves it ghosted, so this one gets a full
-        // refresh; power effect: ~2-4 s instead of ~0.3-0.8 s
-        disp_full_refresh();
-    } else if (switched && refreshpol_poll(true, false)) {
-        disp_full_refresh(); // whole-screen change above the policy FLOOR
-    } else {
+    // Never switches screens: only a chat already open on `from` shows the message. Anything else
+    // (another chat's composer included) keeps its screen and gets a toast.
+    if (ui_top() == &g_scr_chat && scr_chat_peer_is(from)) {
+        // no scr_chat_mark_visible_read() here: this path acks `shown`, not `read`
+        paint_frame();
         disp_partial_refresh();
+        s_transition_pending = false;
+        return true;
     }
-    s_transition_pending = false;
-    return true;
+
+    // Repaint first so the status-bar count and Home's list are current under the toast.
+    paint_frame();
+    if (chatmute_is_muted(from)) {
+        disp_partial_refresh(); // a muted chat updates the list silently
+        return false;
+    }
+    char toast[40];
+    char disp[24];
+    snprintf(toast, sizeof(toast), "new: %s", from ? book_display_name(from, disp, sizeof(disp)) : "?");
+    ui_show_toast(toast);
+    return false;
 }
 
 void ui_show_toast(const char *text)

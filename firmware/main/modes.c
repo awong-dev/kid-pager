@@ -1485,7 +1485,7 @@ void modes_alert_incoming(const char *id, const char *from)
     // Captured before set_mode() flips it; unlocked read of g_rtc.mode.
     bool was_asleep = (g_rtc.mode == (uint8_t) PAGER_MODE_SLEEP);
     set_mode(PAGER_MODE_ACTIVE, MODE_REASON_INCOMING_MSG);
-    // While locked, skip render_pending_set(): was_asleep would force the steal branch over the Locked
+    // While locked, skip render_pending_set(): nothing about the message may show over the Locked
     // screen. The message is already in the thread; unlock surfaces it.
     if (id && id[0] != '\0' && !lock_is_locked()) {
         render_pending_set(id, from ? from : "", was_asleep);
