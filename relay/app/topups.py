@@ -23,6 +23,9 @@ logger = logging.getLogger("relay.topups")
 
 UNCONFIRMED_AFTER_S = 15 * 60
 OUTBOX_PREFIX = "ob_cr_tu_"
+# Answers to the carrier's questions inside one top-up: `ob_cr_ts_<topup id>_<n>`.
+STEP_PREFIX = "ob_cr_ts_"
+MAX_STEPS = 4
 
 __all__ = ["Refused", "TopupDoc", "allowance", "expire_unconfirmed", "month_bounds", "request"]
 
@@ -148,6 +151,37 @@ def on_reply(bridge: bridges_store.Bridge, event: TopupOk | TopupFailed, now: in
             bridge.id, target.id, "failed", only_from=("requested", "unconfirmed"),
             note=event.reason[:120] or None,
         )
+
+
+def awaiting_reply(bridge_id: str) -> bool:
+    return any(r.state == "requested" for r in topups_store.list_recent(bridge_id, limit=5))
+
+
+def on_prompt(bridge: bridges_store.Bridge, phone: str, reply: str) -> bool:
+    """Answers the carrier's question for the waiting top-up; False when none waits or the
+    conversation has run too long (the row then times out as `unconfirmed`)."""
+    target = next(
+        (r for r in topups_store.list_recent(bridge.id, limit=20) if r.state == "requested"), None
+    )
+    if target is None:
+        return False
+    for n in range(1, MAX_STEPS + 1):
+        ob_id = f"{STEP_PREFIX}{target.id}_{n}"
+        if bridge_outbox.get(bridge.id, ob_id) is None:
+            break
+    else:
+        logger.warning("top-up conversation too long bridge=%s topup=%s", bridge.id, target.id)
+        return False
+    bridge_outbox.enqueue_carrier(bridge, ob_id, phone=phone, text=reply)
+    carrier_log.append(
+        bridge.id, f"out_{ob_id}", dir="out", party=phone, text=reply, kind="topup",
+        detail=f"{target.pack} step {n}",
+    )
+    return True
+
+
+def step_topup_id(ob_id: str) -> str:
+    return ob_id[len(STEP_PREFIX):].rsplit("_", 1)[0]
 
 
 def on_command_failed(bridge: bridges_store.Bridge, topup_id: str, reason: str | None) -> None:

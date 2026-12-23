@@ -1,4 +1,5 @@
-"""US Mobile: `BALANCE` and `TOPUP TEXT 100` to 888-878-1488; `parse` tolerates unknown wording."""
+"""US Mobile: `BALANCE` and `TOPUP` to 888-878-1488. A top-up is a conversation: `TOPUP` answers
+with numbered menus, and `parse` picks the option for the pack being bought."""
 
 from __future__ import annotations
 
@@ -13,6 +14,7 @@ from app.carriers.base import (
     SimInfo,
     TopupFailed,
     TopupOk,
+    TopupPrompt,
     Unknown,
 )
 
@@ -52,6 +54,27 @@ _LOW = re.compile(
     r"\b(?:running low|low on|almost (?:out|used|gone)|nearly (?:out|used))\b", re.IGNORECASE
 )
 
+# "Which one would you like to Top Up? \n 1) DATA\n 2) TALK\n 3) TEXT"
+_OPTION = re.compile(r"^\s*(\d{1,2})\s*[).:-]\s*(.+?)\s*$", re.MULTILINE)
+_TEXT_OPTION = re.compile(r"\b(?:texts?|sms)\b", re.IGNORECASE)
+_PACK_OPTION = re.compile(r"(?<![\d,.$])100(?![\d,.])")
+_CONFIRM = re.compile(
+    r"\b(?:reply|text|send)\s+[\"'“]?(YES|Y|CONFIRM)[\"'”]?\s+to\s+(?:confirm|purchase|buy|proceed|complete)",
+    re.IGNORECASE,
+)
+
+
+def _menu_reply(text: str) -> str | None:
+    """The option number to send back: the 100-text pack on a size menu, else the TEXT row."""
+    options = _OPTION.findall(text)
+    if len(options) < 2:
+        return None
+    sized = [n for n, label in options if _PACK_OPTION.search(label)]
+    if len(sized) == 1:
+        return sized[0]
+    texts = [n for n, label in options if _TEXT_OPTION.search(label)]
+    return texts[0] if len(texts) == 1 else None
+
 
 def _int(raw: str) -> int:
     return int(raw.replace(",", ""))
@@ -80,11 +103,16 @@ class UsMobile:
                 id="text100",
                 label="100 texts",
                 texts=100,
-                command=Command(method="sms", to=SERVICE_NUMBER, text="TOPUP TEXT 100"),
+                command=Command(method="sms", to=SERVICE_NUMBER, text="TOPUP"),
             )
         ]
 
     def parse(self, sender: str, text: str) -> Event:
+        reply = _menu_reply(text)
+        if reply is None and (m := _CONFIRM.search(text)):
+            reply = m.group(1).upper()
+        if reply is not None:
+            return TopupPrompt(reply=reply)
         if _TOPUP.search(text):
             if _FAIL.search(text):
                 return TopupFailed(reason=" ".join(text.split())[:120])

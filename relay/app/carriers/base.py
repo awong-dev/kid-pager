@@ -99,11 +99,18 @@ class LowWarning(BaseModel):
     texts: int | None = None
 
 
+class TopupPrompt(BaseModel):
+    """The carrier asked a question in the middle of a top-up; `reply` is the answer to send."""
+
+    kind: Literal["topup_prompt"] = "topup_prompt"
+    reply: str
+
+
 class Unknown(BaseModel):
     kind: Literal["unknown"] = "unknown"
 
 
-Event = Balance | TopupOk | TopupFailed | LowWarning | Unknown
+Event = Balance | TopupOk | TopupFailed | TopupPrompt | LowWarning | Unknown
 
 
 class Carrier(Protocol):

@@ -79,6 +79,24 @@ def test_off_by_default_refuses_and_says_why(env: Env):
     assert [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_tu_")] == []
 
 
+def test_the_carriers_menu_is_answered_while_a_topup_waits(env: Env):
+    _policy(env.world, "unlimited")
+    menu = "Which one would you like to Top Up? \n 1) DATA\n 2) TALK\n 3) TEXT"
+    assert env.sms_event(menu, event_id="early") == "carrier_topup_prompt"
+    assert [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_ts_")] == []
+    out = _press(env).json()
+    assert env.sms_event(menu, event_id="m1") == "carrier_topup_prompt"
+    (step,) = [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_ts_")]
+    assert step.id == f"ob_cr_ts_{out['id']}_1"
+    assert (step.to, step.text) == ({"phone": SERVICE_NUMBER}, "3")
+    row = topups_store.get(env.bridge.id, out["id"])
+    assert row is not None and row.state == "requested"
+    for n in range(2, 8):
+        env.sms_event(menu, event_id=f"m{n}")
+    steps = [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_ts_")]
+    assert len(steps) == 4
+
+
 def test_a_press_queues_the_carrier_command_and_records_the_request(env: Env):
     _policy(env.world, "unlimited")
     r = _press(env)
@@ -89,7 +107,7 @@ def test_a_press_queues_the_carrier_command_and_records_the_request(env: Env):
     (item,) = [i for i in bridge_outbox.list_pending(env.bridge.id) if i.id.startswith("ob_cr_tu_")]
     assert item.id == f"ob_cr_tu_{out['id']}"
     assert (item.kind, item.source, item.to, item.text) == (
-        "send", "sms", {"phone": SERVICE_NUMBER}, "TOPUP TEXT 100",
+        "send", "sms", {"phone": SERVICE_NUMBER}, "TOPUP",
     )
     assert item.msgId is None and item.bid is None
     row = topups_store.get(env.bridge.id, out["id"])

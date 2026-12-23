@@ -11,6 +11,7 @@ from app.carriers.base import (
     SimInfo,
     TopupFailed,
     TopupOk,
+    TopupPrompt,
     Unknown,
 )
 from app.carriers.usmobile import SERVICE_NUMBER, UsMobile
@@ -37,6 +38,11 @@ RECORDED_REJECTED = (
     'Sorry, we didn\'t quite get that. Reply "BALANCE" to check remaining balance or "TOPUP" to add '
     "Data, Talk & Text."
 )
+RECORDED_MENU = "Which one would you like to Top Up? \n 1) DATA\n 2) TALK\n 3) TEXT"
+PROVISIONAL_PROMPTS = [
+    ("How many texts?\n1) 100 TEXTS $1.50\n2) 500 TEXTS $5\n3) 1,000 TEXTS $8", "1"),
+    ("Reply YES to confirm your purchase of 100 texts for $1.50.", "YES"),
+]
 PROVISIONAL_UNLIMITED = ["Your plan includes unlimited texts."]
 PROVISIONAL_TOPUP_OK = [
     ("Top-up successful! 100 texts have been added. You now have 145 texts remaining.", 100, 145),
@@ -64,6 +70,15 @@ def test_provisional_balance_shapes(text: str, texts: int):
 @pytest.mark.parametrize(("text", "texts"), RECORDED_BALANCE)
 def test_recorded_balance_replies(text: str, texts: int):
     assert C.parse(SENDER, text) == Balance(texts=texts)
+
+
+def test_recorded_menu_picks_text():
+    assert C.parse(SENDER, RECORDED_MENU) == TopupPrompt(reply="3")
+
+
+@pytest.mark.parametrize(("text", "reply"), PROVISIONAL_PROMPTS)
+def test_provisional_prompts(text: str, reply: str):
+    assert C.parse(SENDER, text) == TopupPrompt(reply=reply)
 
 
 def test_recorded_rejection_is_a_failed_topup():
@@ -101,7 +116,7 @@ def test_service_number_and_commands():
     assert cmd is not None and (cmd.method, cmd.to, cmd.text) == ("sms", "+18888781488", "BALANCE")
     (pack,) = C.topup_packs()
     assert pack.id == "text100" and pack.texts == 100
-    assert pack.command.text == "TOPUP TEXT 100" and pack.command.to == "+18888781488"
+    assert pack.command.text == "TOPUP" and pack.command.to == "+18888781488"
 
 
 def test_matches_on_the_sim_name_only():

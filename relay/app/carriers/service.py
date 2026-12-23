@@ -20,6 +20,7 @@ from app.carriers.base import (
     LowWarning,
     TopupFailed,
     TopupOk,
+    TopupPrompt,
 )
 from app.ids import new_id
 from app.store import bridge_outbox, carrier_log
@@ -201,6 +202,8 @@ def handle_inbound(
             _mark_check_due(bridge.id)
     elif isinstance(event, (TopupOk, TopupFailed)):
         on_topup_result(bridge, event, now_s, broker)
+    elif isinstance(event, TopupPrompt) and topups.on_prompt(bridge, sender, event.reply):
+        pass
     else:
         bridges_store.update_carrier(
             bridge.id, lambda s: s.model_copy(update={"unknownReplies": s.unknownReplies + 1})
@@ -316,6 +319,8 @@ def _carrier_item_acked(bridge: Bridge, item: bridge_outbox.OutboxItem, now: int
     )
     if item.id.startswith(TOPUP_PREFIX) and item.state == "failed":
         topups.on_command_failed(bridge, item.id[len(TOPUP_PREFIX):], item.reason)
+    elif item.id.startswith(topups.STEP_PREFIX) and item.state == "failed":
+        topups.on_command_failed(bridge, topups.step_topup_id(item.id), item.reason)
 
 
 def _level_for(left: int | None) -> str:
@@ -423,6 +428,9 @@ def enqueue_check(
         if state.lastCheckAt is not None and now_s - state.lastCheckAt < CHECK_MIN_GAP_S:
             return None
         if estimate_only(state):
+            return None
+        # A BALANCE in the middle of a top-up conversation would abandon the carrier's menu.
+        if topups.awaiting_reply(bridge.id):
             return None
     pending = _pending_carrier_items(bridge.id, CHECK_PREFIX)
     if pending:
