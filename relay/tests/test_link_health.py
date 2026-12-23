@@ -119,7 +119,7 @@ def test_sent_ack_is_ok_and_link_failures_are_strikes(env: Env):
 
 def test_failures_that_say_nothing_about_the_link_are_ignored(env: Env):
     _subscribed(env)
-    for reason in ("no_accessibility", "sim_failed", "sms_not_default", None):
+    for reason in ("no_accessibility", "screen_off", "locked", "no_window", "timeout", "sim_failed", None):
         link_health.on_ack(env.bridge, _chat_item(env, GROUP, "failed", reason))
     assert _health(env) is None
 
@@ -263,33 +263,41 @@ def test_a_stale_probe_marker_is_not_an_answer(env: Env):
     assert _inspect(env, "Soccer carpool") == "inspected"
 
 
-def test_probe_ack_failed_with_ui_changed_is_a_strike_but_no_accessibility_is_not(env: Env):
+@pytest.mark.parametrize(
+    "reason", ["no_accessibility", "ui_changed", "screen_off", "locked", "no_window", "timeout", "app_missing"]
+)
+def test_probe_ack_failed_because_of_the_phone_is_not_a_strike(env: Env, reason: str):
     _subscribed(env)
     item = _probe(env)
     r = env.client.post(
         f"/bridge/outbox/{item.id}/ack",
-        json={"state": "failed", "reason": "no_accessibility", "tier": 2},
+        json={"state": "failed", "reason": reason, "tier": 2},
         headers=env.headers,
     )
     assert r.status_code == 204
     h = _health(env)
     assert h.state == "ok" and h.probeId is None and h.okAt is None
-    item2 = _probe_again(env)
+
+
+def test_probe_ack_failed_with_no_link_is_a_strike(env: Env):
+    _subscribed(env)
+    item = _probe(env)
     r = env.client.post(
-        f"/bridge/outbox/{item2.id}/ack",
-        json={"state": "failed", "reason": "ui_changed", "tier": 2},
+        f"/bridge/outbox/{item.id}/ack",
+        json={"state": "failed", "reason": "no_link", "tier": 2},
         headers=env.headers,
     )
     assert r.status_code == 204
     assert _health(env).state == "failing"
 
 
-def _probe_again(env: Env) -> bridge_outbox.OutboxItem:
-    """The same conversation the next day (the id carries the date)."""
-    get_db().collection("bridges").document(env.bridge.id).update({"linkProbeAt": 0})
-    assert link_health.enqueue_probes(now=int(time.time()) + 86400) == 1
-    (item,) = bridge_outbox.list_pending(env.bridge.id)
-    return item
+def test_probe_result_without_a_title_is_no_verdict(env: Env):
+    row = _subscribed(env)
+    _probe(env)
+    assert _inspect(env, None) == "probe_unread"
+    h = _health(env)
+    assert h.state == "ok" and h.okAt is None and h.probeId is None
+    assert _sys_alert(env, row) is None
 
 
 def test_dm_title_matching_rules():

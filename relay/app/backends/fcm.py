@@ -17,6 +17,9 @@ _CHUNK_SIZE = 500
 # High priority so a phone wakes for it; a multi-hour TTL so a phone that was off
 # still gets the latest message on reconnect.
 _WEBPUSH_HEADERS = {"Urgency": "high", "TTL": "14400"}
+# The only Android tokens are bridge phones. A data message is normal priority unless told
+# otherwise, and Android holds a normal-priority push while the phone dozes.
+_ANDROID = messaging.AndroidConfig(priority="high", ttl=14400)
 
 _DEAD_TOKEN_ERRORS = (messaging.UnregisteredError, messaging.SenderIdMismatchError)
 
@@ -33,6 +36,7 @@ class FirebaseFCMClient:
             tokens=tokens,
             data=data,
             webpush=messaging.WebpushConfig(headers=dict(_WEBPUSH_HEADERS)),
+            android=_ANDROID,
         )
         response = messaging.send_each_for_multicast(message)
         for token, result in zip(tokens, response.responses, strict=True):

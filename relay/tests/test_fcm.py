@@ -54,6 +54,7 @@ def test_send_data_success_sends_one_multicast_with_webpush_headers(
     assert message.data == {"kind": "message", "id": "m1"}
     assert all(isinstance(v, str) for v in message.data.values())
     assert message.webpush.headers == {"Urgency": "high", "TTL": "14400"}
+    assert message.android.priority == "high" and message.android.ttl == 14400
 
 
 @pytest.mark.parametrize(

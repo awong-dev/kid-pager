@@ -19,8 +19,12 @@ from app.store.bridge_conversations import BridgeConversation
 logger = logging.getLogger("relay.link_health")
 
 PROBE_PREFIX = "ob_hc_"
-# Failure reasons that say something about the link.
+# Send failure reasons that say something about the link. `screen_off`, `locked`, `no_window`
+# and `timeout` are the phone failing to show the app.
 LINK_FAILURES = frozenset({"no_link", "no_match", "ui_changed", "app_missing"})
+# A probe that opened the app answers with an event, so its failed ack is nearly always about
+# the phone: older apps ack `ui_changed` for a dark screen too.
+PROBE_ACK_FAILURES = frozenset({"no_link"})
 PROBE_SOURCES = frozenset({"gchat", "gvoice"})
 CHAT_SOURCES = frozenset({"gchat", "gvoice", "whatsapp"})
 INBOUND_REFRESH_S = 3600
@@ -140,9 +144,8 @@ def _probe_ack(
     if row is None:
         return
     conv_store.set_probe(row.id, None, now)
-    if item.reason in LINK_FAILURES:
+    if item.reason in PROBE_ACK_FAILURES:
         _fail(row, item.reason or "failed", now, broker)
-    # `no_accessibility` and the like say nothing about the link.
 
 
 def apply_probe_result(
@@ -154,8 +157,8 @@ def apply_probe_result(
     broker: BrokerClient | None = None,
 ) -> str | None:
     """If an `inspect` result for `link` answers a probe of this bridge, apply it and
-    return the event outcome (`probe_ok` / `probe_failing`); else `None` and the event
-    takes the ordinary path."""
+    return the event outcome (`probe_ok` / `probe_failing` / `probe_unread`); else `None`
+    and the event takes the ordinary path."""
     if not link:
         return None
     now_s = int(now if now is not None else time.time())
@@ -165,6 +168,8 @@ def apply_probe_result(
     if row.health.probeAt is None or now_s - row.health.probeAt > PROBE_WAIT_S:
         return None
     conv_store.set_probe(row.id, None, now_s)
+    if (row.title or "").strip() and not (title or "").strip():
+        return "probe_unread"  # the phone read no title: no verdict either way
     if titles_match(row.title, title):
         _ok(row, now_s)
         return "probe_ok"
