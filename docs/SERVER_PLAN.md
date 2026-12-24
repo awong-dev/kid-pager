@@ -453,6 +453,7 @@ PATCH /api/me {notify}                                 → toggle alerts notific
 POST /api/conversations/{alias}/messages {body}        → 201 {id}; alias can be E.164 phone number
 POST /api/conversations/{alias}/messages/{id}/read     → webapp delivery → 'read'
 POST /api/conversations/{alias}/locate                 → 202 {request_id}
+POST /api/conversations/{alias}/ring {s}               → 202 {requestId, coalesced, online}; s 0 stops (PROTOCOL.md §3.2 cmd.ring)
 GET  /api/family                                       → family doc, member/device counts (family admin)
 GET/POST /api/family/members                           → list; create {alias, displayName, email|phone, role}
 PATCH /api/family/members/{uid}                        → displayName, role, disabled, policy{out,in}

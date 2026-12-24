@@ -127,7 +127,7 @@ Base envelope:
 | `from` | string | yes on content messages, **absent** on acks | `^[a-z0-9][a-z0-9_-]{0,15}$` **or** the literal `system`, ≤16 chars | Author's **alias**. *(a deployment has named users rather than one parent and one student, so `from` carries the sender's alias rather than a two-value enum. `parent` and `student` are ordinary aliases, so an older two-value payload is still valid. **Firmware impact: none** — `msg.c` accepts any 1–16 byte string and renders it verbatim.)* |
 | `body` | string | yes on content messages, **absent** on acks | ≤ **1024 UTF-8 bytes**, **no code-point cap** *(1024 bytes is 1024 Latin characters or about 340 Chinese characters. The byte cap is what firmware sizes its buffers by, and the modem library's 1540-byte receive buffer is what sets the number (§3.3). Anything longer is the **relay's** job: it splits a long text into consecutive messages per recipient, §3.3.)* | Message text. |
 | `ack` | string \| null | yes; `null` on content messages | `shown` \| `read` | Ack state being reported. |
-| `kind` | string | no (default `msg`) | `msg` \| `loc_req` \| `contact_req` \| `book` \| `cfg` \| `sms_log`; `/down`: `msg`/`loc_req`/`book`/`cfg`/`rcpt`; `/up`: `msg`/`contact_req`/`sms_log` | What the message *is* (§3.2). Absent MUST be read as `msg`. *(`/up` also `grp_req`, §3.8.)* |
+| `kind` | string | no (default `msg`) | `msg` \| `loc_req` \| `contact_req` \| `book` \| `cfg` \| `sms_log`; `/down`: `msg`/`loc_req`/`book`/`cfg`/`rcpt`; `/up`: `msg`/`contact_req`/`sms_log` | What the message *is* (§3.2). Absent MUST be read as `msg`. *(`/up` also `grp_req`, §3.8.)* *(`/down` also `cmd`, §3.2 `kind:"cmd"`.)* |
 | `to` | string | no; `/up` content messages only | same regex as `from` | Recipient alias chosen by the device. Absent → the relay uses the device's configured default recipient, or broadcasts to every user the owner may message. *(the device can address one of several users; optional, so a device that never sets it works unchanged.)* |
 | `sndr` | string | no; `/down` `msg` in a **group** conversation only | same regex as `from`, ≤16 chars | Author's alias when `from` names a **conversation** rather than a person: in a group chat the relay sets `from` = the group's alias (the thread the device replies to with `to`) and `sndr` = the alias of the member who wrote the message. **Absent on every one-to-one page, so existing pages are byte-identical**, and absent MUST be read as "`from` is the author" (the rule). A receiver that does not know this field ignores it under §3.1's unknown-field rule and still threads and replies correctly — it only loses the author's name. *(A group needs both a thread identity and an author identity. Prefixing the author into `body` would spend up to 18 characters of `body` on every group page and make the author unrecoverable by a parser. Costs 26 bytes at §3.3's ceiling, which that section carries. Never sent on `/up`: a device replies to a conversation, and the relay knows which member's device it is.)* |
 | `n` | uint | no; signed envelopes only | 0…2⁵³-1 *(widened from a 32-bit counter; see rationale)* | Per-device, per-direction replay counter (§2.4, §2.5, §14.2). Strictly increasing per publisher. |
@@ -140,6 +140,7 @@ Base envelope:
 | `p` | array of objects | `book` only | ≤4 pending requests | Pending `contact_req`; each has `n` (name), `s` (status: `pend`/`no`) (`DEVICE_PLAN.md` §4.3). *(Not sent, §3.2; an absent `p` is empty.)* |
 | `more` | bool | `book` only | — | Reserved for chunking if the cap moves (`DEVICE_PLAN.md` §4.3). |
 | `cfg` | object | `/down` `cfg` kind only | — | Configuration map carrying `lock` (object with `clear` bool and `auto` int minutes; full shape in `DEVICE_PLAN.md` §5.8), `ca` (`V02_DESIGN.md` §4.4), and `sms` (§3.6 — the SMS contact allow-list). *(CFG key 3, formerly `wifi`, is retired and never reused, §10.)* *(Also `loc`, §3.2 `cfg.loc`, §10 — `{gnss}`, the GNSS enable flag.)* *(Also `mv`, §3.2 `cfg.mv`, §10 — a server move: order, cancel or proof.)* |
+| `cmd` | object | `/down` `cmd` kind only | exactly one member | A one-shot order to the device, one member per command; today only `ring` (`{s}`, §3.2 `cmd.ring`). Unknown members are ignored. CBOR key 82. *(a command must neither expire a pending `cfg` nor be replayed on an online edge, so it cannot be a `cfg` member.)* |
 | `peer` | string | `sms_log` only | E.164 | The other party's phone number (§3.6). |
 | `dir` | string | `sms_log` only | `out` \| `in` | Direction of the SMS this entry audits (§3.6). |
 | `st` | string | `sms_log` and `/down` `rcpt` | `sms_log`: `sent` \| `failed` \| `recv` \| `blocked`; `rcpt`: `sent` \| `failed` | Outcome of the SMS this entry audits (§3.6); on a `rcpt`, what the bridge did with the up page `ref` names (§3.2). |
@@ -191,6 +192,7 @@ Additional rules:
 | Config, OTA job (relay → device) | `/down` | `{"v":1,"id":"m_…","ts":…,"kind":"cfg","cfg":{"ota":{"img":"<64 hex>","isz":685168,"url":"https://storage.googleapis.com/<bucket>/fw/<id16>/full.z","osz":338784,"osha":"<64 hex>","fmt":"full"}},"ack":null,"n":…,"sig":"…"}` — ≤523 bytes signed JSON, ≤296 signed CBOR with the default bucket name (§3.3) | A `cfg` carrying `ota` (below). Sent only to a device whose last online `/status` carried `ota:1`; acked `shown` on acceptance **or** rejection; progress travels in `/status` (§5.1), not in acks. *(OTA firmware update, `docs/OTA_DESIGN.md`.)* |
 | Config, GNSS disable (relay → device) | `/down` | `{"v":1,"id":"m_…","ts":…,"kind":"cfg","cfg":{"loc":{"gnss":false}},"ack":null,"n":…,"sig":"…"}` — ≤141 bytes signed JSON | A `cfg` carrying `loc` (below). Applied and acked `shown` at once, like `lock`; the device's resulting state travels in `/status` `gnss` (§5.1). *(GNSS disable, `docs/GNSS_DISABLE_DESIGN.md`.)* |
 | Config, server move (relay → device) | `/down` | `{"v":1,"id":"m_…","ts":…,"kind":"cfg","cfg":{"mv":{"id":"mv_0123456789ab","host":"home.example","port":8883,"ca":{"url":"https://home.example/kid-pager/ca/<64 hex>.pem","sha":"<43 b64url>"}}},"ack":null,"n":…,"sig":"…"}` — ≤563 bytes signed JSON (§3.3) | A `cfg` carrying `mv` (below): an order or a cancel from the server the device is on, or a proof from the server it is moving to. Sent only to a device whose last online `/status` carried `mvc:1`; outcomes travel in `/status` `mv` (§5.1). *(Server move over the air, `docs/MOVE_DESIGN.md`.)* |
+| Command, ring (relay → device) | `/down` | `{"v":1,"id":"m_7f3a91c0","ts":…,"kind":"cmd","from":"mom","cmd":{"ring":{"s":120}},"ack":null,"n":…,"sig":"…"}` — **163 bytes** signed JSON, ≤ 80 signed CBOR at the maxima; no `body` | Not a thread entry; plays the locate tune (below). Always signed; sent only to a device whose last online `/status` carried `cmdc` bit 0; acked `shown` on start, `read` when a key silences it; expires 5 min after creation; never re-published (§5.3). |
 | Ack (device → relay) | `/up` | `{"v":1,"id":"m_7f3a","ts":…,"ack":"shown"}` — **51 bytes**; no `from`, no `body` | — |
 | Up message (device reply) | `/up` | `{"v":1,"id":"u_91c0","ts":…,"from":"student","body":"ok coming","ack":null}` — **84 bytes** | Thread entry, routed to default recipient. |
 | Up message, addressed | `/up` | `{"v":1,"id":"u_91c0","ts":…,"from":"student","to":"mom","body":"ok coming","ack":null}` — **95 bytes** | Thread entry, routed to named recipient. |
@@ -490,6 +492,73 @@ key like every `cfg`.
 - The bearer choice survives a new setup code and a factory reset, like the carrier: a pager that
   moved off Beam stays on the direct bearer and dials the code's host itself.
 
+**`kind:"cmd"` (relay → device; one-shot commands).** *(a `cfg` is a setting with newest-only
+semantics and is re-published on every online edge, while a command is an action that is wrong
+when it arrives late; a separate kind keeps each from disturbing the other.)* A command is a down
+message with `kind:"cmd"`, `ack:null`, **no `body`**, `from` set to the requesting user's alias,
+and `cmd` (key 82), a map holding **exactly one** member, the command. Rules every command follows:
+- **Signed only.** The relay sends `cmd` only to an `hmac` device (§14.5); a device that is not
+  provisioned with `req_sig` drops a `cmd` unparsed and does not ack it. *(an unsigned order that
+  makes a pager ring is a nuisance anyone on the broker path could replay.)*
+- **Not a thread entry.** Never rendered in the thread, never counted by the §4.1 rule 7 dedup
+  ring; intercepted before the content path like `cfg`/`book`/`loc_req`/`rcpt`. Applied in every
+  lock state and mode.
+- **Fresh only.** The relay's lifetime for a command is **5 minutes** after creation: a delivery
+  still `queued` or `sent` then is `expired`, **derived at read time** like a `loc_req` (§3.2),
+  and the relay never publishes (first send or retry) a command older than that. The device
+  enforces the same bound from `ts`: it applies a command only when its network clock is known
+  (§3.5) and `|now − ts| ≤ 300 s`; otherwise it counts the command, drops it and does not ack it.
+  *(the broker holds a QoS 1 message for an offline persistent session for hours, and a pager
+  that rings in class an hour after the search ended is worse than one that never rings.)*
+- **Never re-published** on an online edge (§5.3), and not counted against its cap.
+- **Members.** Unknown members of `cmd` are ignored. A `cmd` in which the device applies no member
+  (all unknown, or the known one malformed) is dropped and **not acked**, so the relay sees it
+  expire *(the same outcome as an unknown `kind`, §3.4, so a newer command never needs a new kind)*.
+  The relay sends one member per envelope, so one ack answers one command.
+- **Gate.** Each command has a bit in `/status` `cmdc` (§5.1, key 83); the relay sends a command
+  only while the device's last online `/status` carried its bit. Firmware that predates `cmd`
+  reads it as a body-less message and drops it without an ack (§3.4), so nothing moves backwards.
+
+**`cmd.ring` (relay → device, "find my pager").** CMD key 0 (§10), a map `{s}`; `cmdc` bit 0.
+- `s` (uint): `1`…`120` starts the locate tune, repeating, for `s` seconds (a larger value is
+  clamped to 120); `0` stops it. Absent, negative or not a uint is malformed: dropped, not acked.
+- **Start.** The device starts the tune (it ignores every per-chat mute), may show a "press any
+  key" screen, and acks `shown` once the tune has started. A start that arrives while a ring is
+  playing restarts the timer with the new `s` and is acked `shown`.
+- **Silenced by a key.** The first key or button press while it rings stops the tune and is
+  consumed (it does nothing else); the device then acks the start order `read`. A ring that runs
+  its `s` seconds out ends with no further ack. *(`read` already means "a person acted on it",
+  so a parent learns the pager was found without a new ack state.)*
+- **Stop** (`s:0`): stops a playing ring, or does nothing; acked `shown` once applied either way.
+  The start order it silenced keeps the state it had reached.
+- **Once per order.** The device keeps the `id` and `ts` of the last ring order it applied, and
+  whether a key silenced it, in RTC memory (§9.3). An order with that `id` is re-acked (`read` if a
+  key silenced it, else `shown`) and changes nothing, so a redelivered start never restarts a ring
+  a key stopped. An order whose `ts` is older than the stored `ts` is acked `shown` and changes
+  nothing. *(a retried publish is re-signed with a new `n`, so the replay window alone does not
+  recognise it.)*
+- **Relay.** The requester must be allowed to `/locate` the device's owner (§13.3 item 7, as the
+  relay applies it: the owner, a holder of a `locate` edge from the requester to the owner, or a
+  family admin of the owner's family; super gets no bypass by role), checked server-side at the
+  API; the device is not the gate. The order is stored as a `messages` doc
+  `kind:"cmd"` with `cmd:{ring:{s}}` and one pager delivery, in the requester↔owner conversation
+  but never updating `conversations/{convKey}`, so its read rule is the existing `messages` rule
+  and delivery uses §4's states: `queued → sent → shown → read`, plus the derived `expired`. A new
+  ring order supersedes the device's previous one: a previous delivery still `queued` is moved to
+  `failed` with `error:"superseded"` in the same transaction that stores the new order, and is
+  never published. A start within 60 s of a previous start that is not `failed`, `expired` or `read`
+  (silenced by a key), with no stop since, is coalesced onto it (no new order). The device is chosen as for `/locate`: the
+  owner's lowest non-revoked device id.
+- **HTTP API** (the web's entry point, named like `/locate`):
+  `POST /api/conversations/{alias}/ring`, body `{"s":120}` (uint 0…120; absent body or `s` means
+  120; `0` stops). Responses: `202 {"requestId":"m_…","coalesced":bool,"online":bool}` (`online`
+  is the device's last `/status` state; an offline device's order is still stored and sent, and
+  expires unless the pager reconnects within the 5 minutes); `400` `s` out of range; `404 unknown
+  recipient`; `403 not allowed to ring this user`; `409 no ringable device` (no non-revoked device
+  or no enabled pager backend); `409 pager cannot ring` (the device is not `hmac`, or its last
+  online `/status` lacks `cmdc` bit 0). A publish the broker refuses leaves the delivery `queued`
+  for the tick's retry inside the 5 minutes; the response is still `202`.
+
 ### 3.3 Envelope size limit
 
 **Hard limit: 1280 bytes** for the `pager/{device_id}/…` namespace. Any payload larger than
@@ -601,6 +670,16 @@ adds 8 bytes JSON / 3 CBOR, so the every-field online `/status` becomes 633 byte
 device that encodes `/status` as JSON MUST omit `mv`** *(the firmware emits `/status` only in CBOR,
 so this costs nothing)*; in CBOR it adds ≤ 40 bytes, so the every-field online `/status` becomes
 352 bytes CBOR (473 with `bs` at its maximum).
+
+*(Commands, stated so the worst case stays a number in this section.)* A maximal `/down`
+`cmd.ring` (`id` 16, `from` 16, `ts` 2×10⁹, `s` 120, `n` at its maximum) is **163 bytes** signed
+JSON and **80** signed CBOR (74 with a realistic `n` below 2¹⁶); a stop is 161 / 79. A future
+command member must keep its whole envelope under the legacy 640 bytes; the relay checks a `cmd`
+like a `cfg` (`devcfg._assert_within_envelope_limit`). `/status` `cmdc` (key 83) adds 3 bytes
+CBOR, so the every-field online `/status` becomes 355 bytes CBOR (476 with `bs` at its maximum).
+In JSON it would add 9 bytes and take the 633-byte every-field form over 640, so **`cmdc` is
+CBOR-only: a device that encodes `/status` as JSON MUST omit it** *(the firmware emits `/status`
+only in CBOR, so this costs nothing; a JSON-only device simply never gets a command)*.
 
 ### 3.4 Malformed payload handling
 
@@ -974,6 +1053,7 @@ broker-generated LWT.
 | `car` | string | no | ≤24 printable ASCII chars | *(Soracom bearer, `docs/SORACOM_DESIGN.md` §3.4: shows which carrier preset, and so which bearer, the device chose from its SIM.)* Label of the carrier preset in force, e.g. `Soracom`, `US Mobile Dark Star`; absent when no preset is in force (carrier default or typed custom APN) and in firmware that predates the field. A relay drops a malformed value alone, treating it as absent. **Display only.** |
 | `mvc` | int | no | `1` | *(Server move, `docs/MOVE_DESIGN.md`: the gate that keeps `cfg.mv` away from firmware that cannot move, like `ota`.)* Present with value `1` in every online `/status` when the firmware signs its envelopes, its running image is confirmed and a rollback bootloader is confirmed (so it cannot roll back to an image that predates moves). Only firmware that can run a move sends it *(a pager built without the move trials refuses every order, so it must not invite one)*. CBOR key 77. The relay sends an order only while the last online `/status` carried it. |
 | `brc` | int | no | `1` | *(Bearer change, §3.2 `cfg.br`.)* Present with value `1` in every online `/status` of firmware that moves from Beam over the direct bearer and understands `cfg.br`. CBOR key 79. The relay sends `cfg.br` only while the last online `/status` carried it, and expects a Beam pager without it to move by the Beam group switch. |
+| `cmdc` | uint | no | 1…2³²−1, bitmask | *(Commands, §3.2 `kind:"cmd"`: the per-command gate, one bit each so a later command needs no new key.)* Bit 0 = `cmd.ring`, set only on a board that has the piezo; other bits are reserved and a relay ignores bits it does not know. Present, nonzero, in every online `/status` of firmware that signs its envelopes and supports at least one command, and only while the device's network clock is known (§3.5) *(a device without a clock drops every command as stale, so it must not invite one)*. CBOR key 83, **CBOR only** (§3.3). A relay stores it as `devices.status.cmdc` and sends a command only while the last online `/status` carried its bit; absent means none. |
 | `br` | map | no | `{id, st[, rsn]}` | *(Bearer change.)* Present while the device holds a `cfg.br` request (the last settled one is kept). CBOR key 80, **CBOR only** like `mv`. Sub-keys (§10): `id` (tstr), `st` (`try`, `ok`, `fail`, `na`), `rsn` (tstr ≤ 8 bytes, with `fail`: `conn`, `auth`, `proof`). A relay drops a malformed `br` alone. |
 | `mv` | map | no | sub-map below | *(Server move: the device's move state, so both servers can show it.)* Present while the device holds a move record (the last finished one is kept). CBOR key 78. **CBOR only** (§3.3): a device that encodes `/status` as JSON MUST omit it. A relay drops a malformed `mv` alone, treating it as absent. A `/status` carrying `mv{st:"try"}` on the target's broker is what the target answers with the proof (§3.2 `cfg.mv`); one carrying `mv{st:"ok"}` there also tells the target the device has committed (the proof's ack may have been lost). |
 
@@ -1069,7 +1149,8 @@ keeps the TLS+MQTT session up on eDRX while the ESP32 is in deep sleep; that dev
     and deferred acks.
   - **Selection excludes `kind:"loc_req"` (a location request that missed its window is worthless,
     and re-asking is one API call for the requester).** A `loc_req` that is still `sent` when the
-    device comes back simply expires per §3.2.
+    device comes back simply expires per §3.2. *(A `kind:"cmd"` is excluded the same way and for
+    the same reason, §3.2.)*
   - *(same rule, new trigger.)* The edge is detected from the `/status` message however it reaches
     the relay: today that is the broker's `/status` push (§2), not a subscriber callback. Selection,
     order, cap and the re-used `id` are unchanged.
@@ -1655,7 +1736,8 @@ id, state, attempts.)
 | `auth.down_bits` | 4 | 64-bit bitmap of recent `/down` counter values for the replay window (§2.5) |
 | `ui_state` | 4 | UI flags and settings (e.g., last screen) |
 | `lock` (`locked`, padding) | 8 | Device lock state (`DEVICE_PLAN.md` §5.8); `locked` flag, padding. A wrong passcode clears the entry; no attempt counter or backoff deadline is persisted. |
-| **Total** | **≈ 452 of 1184** | ~732 B headroom |
+| `ring` (`id[17]`, `ts`, `silenced`, padding) | 24 | Last applied `cmd.ring` order (§3.2): re-acks a redelivered order without restarting the tune. *(the dedup ring keeps only digests and only thread entries, and the re-ack needs the real id.)* |
+| **Total** | **≈ 476 of 1184** | ~708 B headroom |
 
 `modes.c` remains the sole owner of the struct, its single `magic`/`crc32` pair and `rtc_save()`
 (§11's "one transition funnel" discipline applies to RTC writes too). `msg.c` receives a typed
@@ -1754,7 +1836,7 @@ Devices emit CBOR (§3) with this integer keymap. The relay accepts both JSON (t
 | 3 | `from` | tstr | `/down` msg, ack, location answer |
 | 4 | `body` | tstr | `/down` msg, `/up` msg, bootstrap ok (if present) |
 | 5 | `ack` | tstr | all envelopes (`shown`, `read`, or `null`) |
-| 6 | `kind` | tstr | `/down` (msg/loc_req/book/cfg/rcpt), `/up` (msg/contact_req), bootstrap ok; `/up` `grp_req`, and the §3.7 fetch response |
+| 6 | `kind` | tstr | `/down` (msg/loc_req/book/cfg/rcpt/cmd), `/up` (msg/contact_req), bootstrap ok; `/up` `grp_req`, and the §3.7 fetch response |
 | 7 | `to` | tstr | `/up` content messages |
 | 8 | `loc` | map | `/loc` envelope (§13.2) |
 | 9 | `req` | tstr | `/loc` envelope (§13.2) |
@@ -1830,6 +1912,8 @@ Devices emit CBOR (§3) with this integer keymap. The relay accepts both JSON (t
 | 79 | `brc` | uint, `1` | `/status` (bearer change, §5.1 — `cfg.br` capability gate, optional) |
 | 80 | `br` | map | `/status` (bearer change, §5.1 — the device's `cfg.br` request; optional, CBOR only) |
 | 81 | `num` | tstr, E.164 | §3.7 fetch response, and the full `/down` `book` when it fits (§3.7 — the owner's bridge SMS number, optional; display only) |
+| 82 | `cmd` | map | `/down` `cmd` (§3.2 — the one-shot command, one member) |
+| 83 | `cmdc` | uint, bitmask | `/status` (§5.1 — command capability bits, bit 0 `ring`; optional, CBOR only) |
 
 *(`rst`, `stage` and `abn` take keys 53–55 because key 52 was already `xport` when they were added; key 52 is never reused.)*
 
@@ -1875,6 +1959,12 @@ malformed. *(Listed apart, like `ota=4`.)*
 
 `br=8` (map inside `/down` `cfg`, §3.2): `id=0` (tstr), `b=1` (tstr, `beam`), `ok=2` (bool). Shapes:
 try `{0,1}`, proof `{0,2}`; any other combination is malformed. *(Listed apart, like `ota=4`.)*
+
+`cmd` object (inside `/down` `cmd`, key 82 above, §3.2): `ring=0` (map). Unknown members are
+ignored. *(its own namespace, distinct from `cfg`'s, so command keys start at 0.)*
+
+`ring` map (inside `/down` `cmd.ring`): `s=0` (uint, 0…120; `0` stops). Unknown sub-keys are
+ignored.
 
 `br` map (inside `/status`, key 80 above, §5.1): `id=0` (tstr), `st=1` (tstr), `rsn=2` (tstr, ≤ 8 B).
 Unknown sub-keys are ignored.
@@ -2401,7 +2491,8 @@ the same transaction that wrote `deviceSecrets.downN`, so it is atomic and never
 `downN` is not reset on key rotation; it continues from where it left off, so the window can still
 detect a replayed message from before the rotation.
 
-Every `/down` kind (msg, book, cfg, loc_req) is signed if the device is `hmac`-authenticated. A v1
+Every `/down` kind (msg, book, cfg, loc_req) is signed if the device is `hmac`-authenticated. *(A
+`cmd` is sent only to an `hmac` device, so it is always signed, §3.2.)* A v1
 device configured without signatures sees an unsigned `/down`; one provisioned with `authMode:
 "hmac"` sees all `/down` signed. The device's provisioning bundle (§3.2) sets the `req_sig` flag.
 
