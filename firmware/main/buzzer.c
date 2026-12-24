@@ -24,6 +24,7 @@ static const char *TAG = "buzzer";
 #define BZ_CH_P LEDC_CHANNEL_0
 #define BZ_CH_N LEDC_CHANNEL_1
 #define BZ_DUTY 512 /* 50 % of 10 bits */
+#define BZ_LOOP_GAP_MS 600 /* rest between passes of a looping tune */
 
 static const gpio_num_t k_pin_p = (gpio_num_t) PAGER_PIN_PIEZ_P;
 static const gpio_num_t k_pin_n = (gpio_num_t) PAGER_PIN_PIEZ_N;
@@ -40,6 +41,7 @@ static esp_timer_handle_t s_timer;
 static bool s_inited;
 static bool s_attached; /* pins routed to LEDC */
 static bool s_active;
+static bool s_loop; /* restart the sequence after a rest instead of ending */
 static buzzer_note_t s_seq[BUZZER_MAX_STEPS];
 static size_t s_n, s_idx;
 
@@ -97,6 +99,12 @@ static void timer_cb(void *arg)
 // Caller holds s_mtx.
 static void step_locked(void)
 {
+    if (s_active && s_loop && s_idx >= s_n) {
+        silence_locked();
+        s_idx = 0;
+        esp_timer_start_once(s_timer, (uint64_t) BZ_LOOP_GAP_MS * 1000ULL);
+        return;
+    }
     if (!s_active || s_idx >= s_n) {
         silence_locked();
         s_active = false;
@@ -139,6 +147,19 @@ void buzzer_init(void)
     ESP_LOGD(TAG, "init: IO%d/IO%d idle low", (int) k_pin_p, (int) k_pin_n);
 }
 
+// Caller holds s_mtx.
+static void start_locked(const buzzer_note_t *seq, size_t n, bool loop)
+{
+    esp_timer_stop(s_timer); /* ESP_ERR_INVALID_STATE when idle is fine */
+    memcpy(s_seq, seq, n * sizeof(seq[0]));
+    s_n = n;
+    s_idx = 0;
+    s_active = true;
+    s_loop = loop;
+    silence_locked();
+    step_locked();
+}
+
 bool buzzer_play(const buzzer_note_t *seq, size_t n)
 {
     if (!board_has_piezo() || seq == NULL || n == 0 || n > BUZZER_MAX_STEPS) {
@@ -146,15 +167,12 @@ bool buzzer_play(const buzzer_note_t *seq, size_t n)
     }
     buzzer_init();
     xSemaphoreTake(s_mtx, portMAX_DELAY);
-    esp_timer_stop(s_timer); /* ESP_ERR_INVALID_STATE when idle is fine */
-    memcpy(s_seq, seq, n * sizeof(seq[0]));
-    s_n = n;
-    s_idx = 0;
-    s_active = true;
-    silence_locked();
-    step_locked();
+    bool owned = s_active && s_loop; /* a looping tune is not replaced by a chirp */
+    if (!owned) {
+        start_locked(seq, n, false);
+    }
     xSemaphoreGive(s_mtx);
-    return true;
+    return !owned;
 }
 
 bool buzzer_play_mario(size_t n)
@@ -162,6 +180,20 @@ bool buzzer_play_mario(size_t n)
     buzzer_note_t seq[TUNE_MARIO_MAX_STEPS];
     size_t steps = tune_mario_expand(n, seq, TUNE_MARIO_MAX_STEPS);
     return buzzer_play(seq, steps);
+}
+
+bool buzzer_play_mario_loop(void)
+{
+    buzzer_note_t seq[TUNE_MARIO_MAX_STEPS];
+    size_t steps = tune_mario_expand(TUNE_MARIO_NOTES, seq, TUNE_MARIO_MAX_STEPS);
+    if (!board_has_piezo() || steps == 0 || steps > BUZZER_MAX_STEPS) {
+        return false;
+    }
+    buzzer_init();
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    start_locked(seq, steps, true);
+    xSemaphoreGive(s_mtx);
+    return true;
 }
 
 void buzzer_stop(void)
@@ -172,6 +204,7 @@ void buzzer_stop(void)
     xSemaphoreTake(s_mtx, portMAX_DELAY);
     esp_timer_stop(s_timer);
     s_active = false;
+    s_loop = false;
     silence_locked();
     xSemaphoreGive(s_mtx);
 }

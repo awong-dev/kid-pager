@@ -26,6 +26,10 @@ bool buzzer_play(const buzzer_note_t *seq, size_t n);
 // First `n` notes of the Mario tune (clamped to TUNE_MARIO_NOTES).
 bool buzzer_play_mario(size_t n);
 
+// All of the Mario tune, repeating with a short rest between passes until buzzer_stop(); buzzer_play()
+// leaves it running. Power effect: CPU wakes per note, no light sleep while it plays.
+bool buzzer_play_mario_loop(void);
+
 // Silences at once; pins end low.
 void buzzer_stop(void);
 

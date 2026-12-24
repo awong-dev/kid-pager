@@ -15,6 +15,7 @@
 #include "gfx.h"
 #include <time.h>
 #include "buzzer.h"
+#include "cmd.h"
 #include "haptic.h"
 #include "frontlight.h"
 #include "extled.h"
@@ -141,7 +142,7 @@ static const uint32_t k_backoff_s[] = { 5, 15, 60, 300 };
 #define PAGER_ID_MAX_LEN 17 // 16 chars + NUL, PROTOCOL.md §1/§3.1
 
 // Validity plus layout version tag; bump on any layout change so a stale CRC-valid struct is rejected.
-#define PAGER_RTC_MAGIC 0x50475238u // "PGR" + layout version 8
+#define PAGER_RTC_MAGIC 0x50475239u // "PGR" + layout version 9
 
 typedef enum {
     PAGER_MODE_SLEEP = 0,
@@ -186,6 +187,8 @@ typedef struct {
     lock_rtc_t lock; // PROTOCOL.md §9.3
 
     loc_rtc_t loc; // PROTOCOL.md §9.3
+
+    cmd_rtc_t cmd; // PROTOCOL.md §9.3
 } pager_rtc_t;
 
 _Static_assert(sizeof(pager_rtc_t) <= 1184,
@@ -426,6 +429,7 @@ void modes_auth_commit(void)
 #define STK_OTA_ERR 67 // short error code, omitted when none
 #define STK_AST 72     // font source: 0 = no assets_ota row, 1 = factory, 2 = assets_ota
 #define STK_AST_ID 73  // 16 hex chars of the active font image, only when ast == 2
+#define STK_CMDC 83    // command capability bits, bit 0 = ring; online /status only, signed + clock + piezo
 #define STK_MB 76      // max body bytes accepted/sent, always sent; 74/75 are the rcpt keys ref/rsn
 
 #define PAGER_RSSI_UNSET (-1000) // outside net_get_rssi()'s valid [-113,-51] range
@@ -618,6 +622,11 @@ static bool build_status_cbor(uint8_t *out, size_t cap, size_t *out_len, const c
     }
     nfields += 1; // key 72 ast: always sent
     nfields += 1; // key 76 mb: always sent (online status only; the LWT is built elsewhere)
+    int64_t cmdc_now_s = 0;
+    const uint32_t cmdc = cmd_caps(signed_env, net_get_clock(&cmdc_now_s), board_has_piezo());
+    if (cmdc != 0) {
+        nfields += 1; // key 83 cmdc
+    }
     // Server move: the gate, and the record while one exists (docs/PROTOCOL.md §5.1).
     const bool have_mvc = move_status_mvc(signed_env, ota_image_confirmed(), ost.gate);
     move_status_t mvs;
@@ -699,6 +708,9 @@ static bool build_status_cbor(uint8_t *out, size_t cap, size_t *out_len, const c
     }
     cbor_w_uint(&w, STK_AST, ost.ast);
     cbor_w_uint(&w, STK_MB, MSG_BODY_MAX_BYTES); // 1024 (PROTOCOL.md §5.1)
+    if (cmdc != 0) {
+        cbor_w_uint(&w, STK_CMDC, cmdc);
+    }
     move_status_cbor_write(&w, have_mvc, have_mv ? &mvs : NULL);
     brtry_status_cbor_write(&w, have_mvc, have_br ? &brs : NULL);
     if (ost.ast == 2) {
@@ -866,6 +878,7 @@ void modes_accel_halt(const accel_halt_info_t *h)
     watchdog_feed();
 
     ESP_LOGI(TAG, "accel halt: powering down (RESET or power cycle to retry)");
+    cmd_ring_stop(); // piezo off before the deep sleep
     net_session_down();
     net_radio_off();
     rail_off();
@@ -899,6 +912,7 @@ void modes_power_off_lowbatt(void)
     // a. light / ext LED / buzzer / haptic off
     frontlight_off();
     extled_pause();
+    cmd_ring_stop();
     buzzer_stop();
     /* haptic: the DRV2605L sits on 3V3_AWK, which rail_off() drops in step d. */
     // b. modem to MINIMUM (best effort, <= 2 s), then held in reset through deep sleep
@@ -1615,6 +1629,12 @@ static void on_incoming_message(const char *topic, const char *body, uint16_t le
         return;
     }
 
+    // `cmd`: same reason; never a thread entry, applied in any lock state or mode and ignoring chat
+    // mutes; consumed once it is `kind:"cmd"`, whether applied or dropped (docs/PROTOCOL.md §3.2).
+    if (cmd_ingest_cbor((const uint8_t *) body, (uint16_t) vlen)) {
+        return;
+    }
+
     // `rcpt` (the bridge's verdict on an up page) has no `from`/`body`, so it is intercepted here.
     // Never a thread entry or ack; only a FAILED receipt raises the new-message alert, once.
     msg_rcpt_alert_t rcpt_alert;
@@ -1925,6 +1945,8 @@ void modes_boot(void)
 
     input_init(); // power effect: GPIO config + static queue alloc only
     buzzer_init(); // carrier only: piezo pins idle low; no-op on the breadboard
+    cmd_bind_rtc(&g_rtc.cmd, rtc_lock, rtc_unlock, rtc_save);
+    cmd_init(); // power effect: none (one idle esp_timer)
     extled_start(); // carrier only: 6 s breath timer; no-op on the breadboard
 
     refreshpol_load_nvs(); // NVS "disp" floor/ceil/idle/gap overrides; no power effect
@@ -2031,6 +2053,7 @@ static bool attentive_service(void)
     return attentive;
 }
 
+static bool s_ring_swallow_btn = false; // a ring-silencing BTN_DOWN is waiting for its SHORT/LONG
 static int64_t s_it_slept_us = 0; // time the current loop iteration spent inside net_sleep()
 
 // Highest-priority reason this iteration stayed awake, for awake-time attribution (fetch > modem >
@@ -2140,7 +2163,8 @@ void modes_run(void)
         // attempts; net_resub_hold() (<= 3 s) keeps it awake so a liveness re-SUBSCRIBE's SUBACK is seen.
         bool skip_sleep = btn_busy || btn_stuck || ui_awake || net_modem_busy() || net_connect_in_flight() ||
                            net_publish_in_flight() || bookpull_fetch_in_progress() || net_resub_hold() ||
-                           accel_shake_pending() || input_hot() || ota_transfer_active() || haptic_busy();
+                           accel_shake_pending() || input_hot() || ota_transfer_active() || haptic_busy() ||
+                           cmd_ring_active();
         bs_raise_loop(attentive, btn_busy, btn_stuck, ui_awake);
         // Once per 60 s while the loop has not slept for >= 60 s and no input window is open, name every
         // term holding it awake.
@@ -2420,6 +2444,16 @@ void modes_run(void)
 #endif
         input_event_t ievt;
         while (input_get_event(&ievt)) {
+            // While a ring plays the first key or button press only silences it; the rest of that button
+            // press (its resolving SHORT/LONG) is swallowed too.
+            if (cmd_ring_silence()) {
+                s_ring_swallow_btn = (ievt.type == INPUT_EVT_BTN_DOWN);
+                continue;
+            }
+            if (s_ring_swallow_btn && (ievt.type == INPUT_EVT_BTN_SHORT || ievt.type == INPUT_EVT_BTN_LONG)) {
+                s_ring_swallow_btn = false;
+                continue;
+            }
             modes_note_activity(); // any resolved key/button event counts as activity
             // lock_check_autolock() on every input event.
             lock_check_autolock(esp_timer_get_time());

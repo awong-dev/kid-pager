@@ -16,6 +16,7 @@
 #include "board.h"
 #include "frontlight.h"
 #include "buzzer.h"
+#include "cmd.h"
 #include "extled.h"
 #include "ui.h"
 extern "C" {
@@ -1137,6 +1138,11 @@ extern "C" bool net_sleep(uint32_t ms)
     if (input_pending()) {
         ui_kb_sleep_unpark();
         ESP_LOGD(TAG, "net_sleep: input pending, sleep skipped");
+        return false;
+    }
+    // A ring order that landed after the loop chose to sleep: its tune and timer do not run in light sleep.
+    if (cmd_ring_active()) {
+        ui_kb_sleep_unpark();
         return false;
     }
 

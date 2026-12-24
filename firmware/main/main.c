@@ -30,6 +30,7 @@
 #include "battstat.h"
 #include "board.h"
 #include "buzzer.h"
+#include "cmd.h"
 #include "extled.h"
 #include "frontlight.h"
 #include "haptic.h"
@@ -1055,6 +1056,29 @@ static int cmd_buzz(int argc, char **argv)
     return 0;
 }
 
+// `ring [seconds]` starts the locate tune as a relay order would (no ack); `ring off` stops it.
+static int cmd_ring(int argc, char **argv)
+{
+    if (!board_has_piezo()) {
+        printf("no piezo on this board\n");
+        return 0;
+    }
+    if (argc >= 2 && strcmp(argv[1], "off") == 0) {
+        cmd_ring_stop();
+    } else if (argc <= 2) {
+        int s = argc == 2 ? atoi(argv[1]) : (int) CMD_RING_MAX_S;
+        if (s < 1) {
+            printf("ring [seconds 1-%u] | off\n", (unsigned) CMD_RING_MAX_S);
+            return 1;
+        }
+        cmd_ring_start((uint32_t) s, "");
+    } else {
+        printf("ring [seconds 1-%u] | off\n", (unsigned) CMD_RING_MAX_S);
+        return 1;
+    }
+    return 0;
+}
+
 static int cmd_haptic(int argc, char **argv)
 {
     if (!board_has_haptic()) {
@@ -1129,6 +1153,7 @@ static void register_peripheral_cmds(void)
 {
     static const esp_console_cmd_t cmds[] = {
         {.command = "buzz", .help = "buzz <hz> <ms> | msg | mario [n] | off -- carrier piezo", .hint = NULL, .func = &cmd_buzz},
+        {.command = "ring", .help = "ring [seconds] | off -- locate tune until a key is pressed", .hint = NULL, .func = &cmd_ring},
         {.command = "haptic", .help = "haptic <effect> | msg | calibrate | status | cfg <rated_mv> <clamp_mv> <f_hz>", .hint = NULL, .func = &cmd_haptic},
         {.command = "light", .help = "light on|off|<1-10> -- carrier front light", .hint = NULL, .func = &cmd_light},
         {.command = "led", .help = "led on|off|pulse|breath -- carrier external LED", .hint = NULL, .func = &cmd_led},
