@@ -2,7 +2,7 @@
 
 /** Message list pane for the chat thread and monitor routes; scroll state stays with the caller. */
 
-import type { RefObject, UIEvent } from "react";
+import { useEffect, useState, type RefObject, type UIEvent } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
@@ -15,6 +15,7 @@ import DeliveryChips from "@/components/DeliveryChips";
 import { useAuth } from "@/lib/auth-context";
 import SmsLogBubble from "@/components/SmsLogBubble";
 import type { SmsLogEntry } from "@/lib/smsContacts";
+import { isRingDoc, ringStatus } from "@/lib/ring";
 import { formatClock, isLocReqExpired } from "@/lib/time";
 import type { MessageDoc } from "@/lib/types";
 
@@ -70,6 +71,22 @@ function LocReqRow({ message, mine, alias }: { message: MessageRow; mine: boolea
       alias={alias}
       label={`${mine ? "You requested a location" : "Location requested"} -- ${state} -- view`}
     />
+  );
+}
+
+function RingRow({ message, mine }: { message: MessageRow; mine: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(t);
+  }, []);
+  const status = ringStatus(message, now);
+  if (status.state === "hidden") return null;
+  const what = status.isStop ? (mine ? "You stopped the ring" : "Ring stopped") : mine ? "You rang the pager" : "Pager ring requested";
+  return (
+    <Typography variant="caption" color="text.secondary" component="div" sx={{ my: 1, textAlign: "center" }}>
+      {what} -- {status.text}
+    </Typography>
   );
 }
 
@@ -213,6 +230,9 @@ export default function MessageList({
           const mine = m.senderUid === meUid && !isFromPager(m);
           if (m.kind === "loc_req") {
             return <LocReqRow key={m.id} message={m} mine={mine} alias={locationAlias} />;
+          }
+          if (m.kind === "cmd") {
+            return isRingDoc(m) ? <RingRow key={m.id} message={m} mine={mine} /> : null;
           }
           if (m.kind === "loc") {
             return <LocMessageRow key={m.id} message={m} mine={mine} alias={locationAlias} />;

@@ -15,6 +15,7 @@ import Typography from "@mui/material/Typography";
 import CircleIcon from "@mui/icons-material/Circle";
 
 import LocateNowButton from "@/components/LocateNowButton";
+import RingPagerButton from "@/components/RingPagerButton";
 import { useShellDevices } from "@/components/shell/ShellData";
 import { useAuth } from "@/lib/auth-context";
 import { useDirectory } from "@/lib/directory";
@@ -87,9 +88,10 @@ function PersonCard({ m }: { m: CardModel }) {
         <LatestFix deviceId={device.id} />
       </CardActionArea>
       {device.canLocate && alias && (
-        <Box sx={{ px: 1.5, pb: 1.5 }}>
+        <Stack direction="row" spacing={1} sx={{ px: 1.5, pb: 1.5, alignItems: "center", flexWrap: "wrap" }}>
           <LocateNowButton alias={alias} />
-        </Box>
+          <RingPagerButton alias={alias} ownerUid={device.ownerUid} />
+        </Stack>
       )}
     </Card>
   );

@@ -217,7 +217,7 @@ export interface LocationFixDoc {
   lastTs?: number | null;
 }
 
-export type MessageKind = "text" | "loc_req" | "loc";
+export type MessageKind = "text" | "loc_req" | "loc" | "cmd";
 export type DeliveryState =
   | "queued"
   | "sent"
@@ -257,6 +257,8 @@ export interface MessageDoc {
   recipientUid: string;
   kind: MessageKind;
   body: string | null;
+  // A `cmd` order to the pager (no body); `s` is the seconds to ring, `0` stops.
+  cmd?: { ring?: { s: number } } | null;
   loc: MessageLocDoc | null;
   // The retention sweep scrubbed the coordinates.
   locExpired?: boolean;

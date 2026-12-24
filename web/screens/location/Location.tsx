@@ -23,6 +23,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 
 import LocateNowButton from "@/components/LocateNowButton";
+import RingPagerButton from "@/components/RingPagerButton";
 import LocationTimeline from "@/components/LocationTimeline";
 import { deviceName } from "@/lib/devices";
 import { locBackoffLabel } from "@/lib/deviceTrust";
@@ -152,7 +153,10 @@ function LocationDetail({
         <Stack spacing={0.25} sx={{ alignItems: "flex-end" }}>
           {/* hidden, not disabled, when `canLocate` is false */}
           {device.canLocate && (
-            <LocateNowButton alias={ownerAlias} />
+            <Stack direction="row" spacing={1} sx={{ alignItems: "center", flexWrap: "wrap" }}>
+              <LocateNowButton alias={ownerAlias} />
+              <RingPagerButton alias={ownerAlias} ownerUid={device.ownerUid} />
+            </Stack>
           )}
           {backoffLabel && (
             <Typography variant="caption" color="text.secondary">
