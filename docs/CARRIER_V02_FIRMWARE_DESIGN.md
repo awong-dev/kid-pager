@@ -84,8 +84,9 @@ Walter header pin -> net, carrier v0.2 (from the PCB pads):
   `haptic calibrate` on the console forces a redo and prints the result and
   LRA_RESONANCE_PERIOD (0x22).
 - `haptic_play(effect)` loads WAV_SEQ1 = effect, WAV_SEQ2 = 0, sets GO.
-  Patterns: `HAPTIC_NEW_MSG` = effect 1 (strong click 100 %), played twice, the
-  second 150 ms after the first. `HAPTIC_TICK` = effect 24 (sharp tick).
+  Patterns: `HAPTIC_NEW_MSG` = two 150 ms buzzes at rated voltage, 75 ms apart,
+  in RTP mode (MODE 0x05, RTP_INPUT 0x02) stepped by an esp_timer; the modes
+  loop skips light sleep while `haptic_busy()`. `HAPTIC_TICK` = effect 24 (sharp tick).
   Standby between plays (MODE bit6) to save power.
 - Console: `haptic <effect>`, `haptic msg`, `haptic calibrate`, `haptic cfg rated_mv clamp_mv f_hz`, `haptic status`.
 

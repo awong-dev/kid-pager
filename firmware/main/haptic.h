@@ -11,12 +11,17 @@ extern "C" {
 #endif
 
 typedef enum {
-    HAPTIC_NEW_MSG = 1000, /* strong click, 150 ms pause, strong click */
+    HAPTIC_NEW_MSG = 1000, /* 150 ms full buzz, 75 ms pause, 150 ms full buzz */
     HAPTIC_TICK = 24,      /* sharp tick */
 } haptic_effect_t;         /* other values 1..123 are library effect numbers */
 
-/* Plays an effect; false if unavailable. Power effect: ~100 ms motor current, standby ~0.6 s later. */
+/* Plays an effect; false if unavailable. Power effect: motor current for ~300 ms (HAPTIC_NEW_MSG) or
+ * ~100 ms (library effects), standby ~0.6 s later. */
 bool haptic_play(int effect);
+
+/* True while HAPTIC_NEW_MSG has the motor running. Its steps run on esp_timer, which light sleep
+ * stops, so the caller must not light-sleep with the rail on while this is true. */
+bool haptic_busy(void);
 
 /* Forces auto-calibration, saves the result to NVS, fills the report line. */
 bool haptic_calibrate(char *report, unsigned report_len);

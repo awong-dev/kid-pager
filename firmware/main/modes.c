@@ -1452,7 +1452,7 @@ void modes_debug_sleeptest_report(void)
 static bool s_alert_pending = false;
 
 // Modes loop task. Power effect: powers the rail (CardKB/haptic/panel) if it was off, then a ~150 ms piezo
-// chirp or two haptic clicks; nothing on the breadboard or with the alert set to none.
+// chirp or two 150 ms haptic buzzes (loop held awake ~375 ms); nothing on the breadboard or with the alert set to none.
 static bool s_haptic_pending = false; // modes loop task only: haptic waits for the kbd/rail boot guard
 
 static void service_alert_pending(void)
@@ -2140,7 +2140,7 @@ void modes_run(void)
         // attempts; net_resub_hold() (<= 3 s) keeps it awake so a liveness re-SUBSCRIBE's SUBACK is seen.
         bool skip_sleep = btn_busy || btn_stuck || ui_awake || net_modem_busy() || net_connect_in_flight() ||
                            net_publish_in_flight() || bookpull_fetch_in_progress() || net_resub_hold() ||
-                           accel_shake_pending() || input_hot() || ota_transfer_active();
+                           accel_shake_pending() || input_hot() || ota_transfer_active() || haptic_busy();
         bs_raise_loop(attentive, btn_busy, btn_stuck, ui_awake);
         // Once per 60 s while the loop has not slept for >= 60 s and no input window is open, name every
         // term holding it awake.

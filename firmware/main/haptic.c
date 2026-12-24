@@ -19,6 +19,7 @@ static const char *TAG = "haptic";
 
 #define REG_STATUS 0x00
 #define REG_MODE 0x01
+#define REG_RTP 0x02
 #define REG_LIBRARY 0x03
 #define REG_WAV1 0x04
 #define REG_GO 0x0C
@@ -39,6 +40,15 @@ static const char *TAG = "haptic";
 
 #define BUS_TIMEOUT_MS 200
 #define STANDBY_AFTER_US 600000
+#define RETRY_US 10000
+
+/* HAPTIC_NEW_MSG, driven in RTP mode and timed here: amplitude (0x7F = rated voltage, 0 = brake) and
+ * hold time. */
+static const struct {
+    uint8_t amp;
+    uint16_t ms;
+} k_new_msg[] = {{0x7F, 150}, {0, 75}, {0x7F, 150}};
+#define NEW_MSG_STEPS (sizeof(k_new_msg) / sizeof(k_new_msg[0]))
 
 static uint32_t s_rated_mv = DEFAULT_RATED_MV, s_clamp_mv = DEFAULT_CLAMP_MV, s_f_hz = DEFAULT_F_HZ;
 static bool s_cfg_loaded;
@@ -46,7 +56,10 @@ static int64_t s_ready_for_us = -1; /* rail_restored_us() the chip was last conf
 static bool s_cal_failed;
 static bool s_have_cal;
 static uint8_t s_cal[3]; /* A_CAL_COMP, A_CAL_BEMF, FEEDBACK low 2 bits (BEMF_GAIN) */
-static esp_timer_handle_t s_standby_timer;
+static esp_timer_handle_t s_timer;
+static unsigned s_step = NEW_MSG_STEPS + 1; /* next k_new_msg step; NEW_MSG_STEPS = motor off, above = standby.
+                                               Bus lock held. */
+static bool s_busy;                         /* atomic: a k_new_msg pattern has the motor running */
 
 static esp_err_t wr(uint8_t reg, uint8_t v)
 {
@@ -188,17 +201,39 @@ static bool ensure_ready(void)
     return true;
 }
 
-static void standby_cb(void *arg)
+static void timer_cb(void *arg)
 {
     (void) arg;
     if (!ui_kb_bus_lock(5)) {
-        esp_timer_start_once(s_standby_timer, 100000); /* bus busy: retry later */
+        esp_timer_start_once(s_timer, RETRY_US); /* bus busy: retry */
         return;
     }
-    if (rail_is_on() && s_ready_for_us == rail_restored_us()) {
+    uint64_t next_us = 0;
+    if (!rail_is_on()) {
+        s_step = NEW_MSG_STEPS + 1; /* chip unpowered: nothing to stop */
+    } else if (s_step < NEW_MSG_STEPS) {
+        wr(REG_RTP, k_new_msg[s_step].amp);
+        next_us = (uint64_t) k_new_msg[s_step].ms * 1000;
+        s_step++;
+    } else if (s_step == NEW_MSG_STEPS) {
+        wr(REG_RTP, 0);
+        s_step++;
+        next_us = STANDBY_AFTER_US;
+    } else if (s_ready_for_us == rail_restored_us()) {
         wr(REG_MODE, 0x40); /* standby */
     }
+    if (s_step > NEW_MSG_STEPS) {
+        __atomic_store_n(&s_busy, false, __ATOMIC_RELEASE);
+    }
+    if (next_us) {
+        esp_timer_start_once(s_timer, next_us);
+    }
     ui_kb_bus_unlock();
+}
+
+bool haptic_busy(void)
+{
+    return __atomic_load_n(&s_busy, __ATOMIC_ACQUIRE);
 }
 
 bool haptic_play(int effect)
@@ -211,23 +246,30 @@ bool haptic_play(int effect)
     }
     bool ok = false;
     if (rail_is_on() && ensure_ready()) {
-        ok = wr(REG_MODE, 0x00) == ESP_OK;
+        uint64_t next_us = STANDBY_AFTER_US;
+        ok = wr(REG_MODE, 0x00) == ESP_OK; /* out of standby; ends a pattern still playing */
+        s_step = NEW_MSG_STEPS + 1;
+        __atomic_store_n(&s_busy, false, __ATOMIC_RELEASE);
         if (effect == HAPTIC_NEW_MSG) {
-            uint8_t seq[4] = {1, 0x80 | 15, 1, 0}; /* click, 150 ms wait, click, end */
-            for (int i = 0; i < 4 && ok; i++) ok = wr(REG_WAV1 + i, seq[i]) == ESP_OK;
+            ok = ok && wr(REG_RTP, k_new_msg[0].amp) == ESP_OK && wr(REG_MODE, 0x05) == ESP_OK; /* RTP mode */
+            if (ok) {
+                s_step = 1;
+                __atomic_store_n(&s_busy, true, __ATOMIC_RELEASE);
+                next_us = (uint64_t) k_new_msg[0].ms * 1000;
+            }
         } else if (effect >= 1 && effect <= 123) {
-            ok = ok && wr(REG_WAV1, (uint8_t) effect) == ESP_OK && wr(REG_WAV1 + 1, 0) == ESP_OK;
+            ok = ok && wr(REG_WAV1, (uint8_t) effect) == ESP_OK && wr(REG_WAV1 + 1, 0) == ESP_OK &&
+                 wr(REG_GO, 1) == ESP_OK;
         } else {
             ok = false;
         }
-        ok = ok && wr(REG_GO, 1) == ESP_OK;
         if (ok) {
-            if (!s_standby_timer) {
-                const esp_timer_create_args_t ta = {.callback = standby_cb, .name = "hap_sb"};
-                esp_timer_create(&ta, &s_standby_timer);
+            if (!s_timer) {
+                const esp_timer_create_args_t ta = {.callback = timer_cb, .name = "haptic"};
+                esp_timer_create(&ta, &s_timer);
             }
-            esp_timer_stop(s_standby_timer);
-            esp_timer_start_once(s_standby_timer, STANDBY_AFTER_US);
+            esp_timer_stop(s_timer);
+            esp_timer_start_once(s_timer, next_us);
         }
     }
     ui_kb_bus_unlock();
