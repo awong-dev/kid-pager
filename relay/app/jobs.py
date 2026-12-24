@@ -18,7 +18,7 @@ from google.cloud.firestore import (
     WriteBatch,
 )
 
-from app import bridge_health, deliveries, link_health, location
+from app import bridge_health, cmdlife, deliveries, link_health, location, ring
 from app import move as move_module
 from app.authn_home import SESSION_IDLE
 from app.broker import BrokerClient
@@ -90,6 +90,9 @@ def tick(
                 # 'sent' (broker accepted it, no ack yet) is the online edge's job
                 # (docs/PROTOCOL.md §5.3); only a publish that never reached the broker is ours.
                 continue
+            if msg.kind == "cmd" and cmdlife.cmd_expired(msg):
+                # A command is never published (or retried) after its 5 minutes.
+                continue
             retries_attempted += 1
             task_queue.enqueue(
                 lambda msg=msg, device_id=device.id: routing.redeliver_pager(msg, device_id),
@@ -97,6 +100,7 @@ def tick(
             )
 
     loc_reqs_cleared = location.clear_stale_loc_reqs()
+    ring.clear_stale_ring_reqs()
     # The location class runs on the first tick of every hour (a fix outlives its limit by <= 1 h).
     if loc_pass_due(datetime.now(UTC)):
         location_pass()

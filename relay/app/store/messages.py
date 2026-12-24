@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict
 from app.db.firestore import get_db, run_transaction
 from app.ids import new_id
 
-MessageKind = Literal["text", "loc_req", "loc"]
+MessageKind = Literal["text", "loc_req", "loc", "cmd"]
 DeliveryState = Literal[
     "queued", "sent", "shown", "read", "fulfilled", "failed", "expired"
 ]
@@ -60,6 +60,8 @@ class Message(BaseModel):
     kind: MessageKind
     body: str | None = None
     loc: dict | None = None
+    # A `kind:"cmd"` order, `{ring: {s}}` (docs/PROTOCOL.md §3.2); `None` on every other kind.
+    cmd: dict | None = None
     wireId: str | None = None
     originBackendKind: str | None = None
     originBackendId: str | None = None

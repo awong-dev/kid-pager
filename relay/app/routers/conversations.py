@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import time
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel
 
 from app import book
 from app.auth import AuthedUser, principal_for, require_user
 from app.broker import BrokerClient
 from app.location import Location, NoLocatableDevice
+from app.ring import RING_DEFAULT_S, RING_MAX_S, CannotRing, NoRingableDevice, Ring
 from app.routing import Routing
 from app.store import allow as allow_store
 from app.store import conversations as conversations_store
@@ -56,6 +57,10 @@ def get_routing(request: Request) -> Routing:
 
 def get_location(request: Request) -> Location:
     return request.app.state.location
+
+
+def get_ring(request: Request) -> Ring:
+    return request.app.state.ring
 
 
 def get_broker(request: Request) -> BrokerClient:
@@ -271,6 +276,26 @@ class LocateResponse(BaseModel):
     fix: LocateFixOut | None = None
 
 
+def _require_locate_rule(authed: AuthedUser, target_uid: str, detail: str) -> None:
+    """403 `detail` unless `authed` is the target, holds a `locate` edge to it, or is an admin of
+    the target's family. Super gets no bypass. Shared by `/locate` and `/ring`."""
+    if target_uid == authed.uid:
+        return
+    principal = principal_for(authed)
+    target_user = users_store.get_user(target_uid)
+    is_family_admin = (
+        principal.role == "admin"
+        and principal.family_id is not None
+        and target_user is not None
+        and target_user.familyId == principal.family_id
+    )
+    if is_family_admin:
+        return
+    edge = allow_store.get_edge(authed.uid, target_uid)
+    if edge is None or not edge.locate:
+        raise HTTPException(status_code=403, detail=detail)
+
+
 @router.post("/{alias}/locate", status_code=202)
 def locate(
     alias: str,
@@ -281,21 +306,7 @@ def locate(
     if target_uid is None:
         raise HTTPException(status_code=404, detail="unknown recipient")
 
-    # A user may always locate their own device without a `locate` edge, as may a family admin of
-    # the target's family. Super gets no bypass. The §13.3 rules 5-7 still apply.
-    if target_uid != authed.uid:
-        principal = principal_for(authed)
-        target_user = users_store.get_user(target_uid)
-        is_family_admin = (
-            principal.role == "admin"
-            and principal.family_id is not None
-            and target_user is not None
-            and target_user.familyId == principal.family_id
-        )
-        if not is_family_admin:
-            edge = allow_store.get_edge(authed.uid, target_uid)
-            if edge is None or not edge.locate:
-                raise HTTPException(status_code=403, detail="not allowed to locate this user")
+    _require_locate_rule(authed, target_uid, "not allowed to locate this user")
 
     # Multi-device case: pick the lowest non-revoked device id.
     candidates = [
@@ -320,3 +331,45 @@ def locate(
             src=outcome.fix.src,
         )
     return LocateResponse(requestId=outcome.request_id, cached=outcome.cached, fix=fix_out)
+
+
+class RingResponse(BaseModel):
+    requestId: str
+    coalesced: bool
+    online: bool
+
+
+@router.post("/{alias}/ring", status_code=202)
+def ring(
+    alias: str,
+    authed: Annotated[AuthedUser, Depends(require_user)],
+    ring_cmd: Annotated[Ring, Depends(get_ring)],
+    payload: Annotated[dict[str, Any] | None, Body()] = None,
+) -> RingResponse:
+    s = (payload or {}).get("s", RING_DEFAULT_S)
+    if isinstance(s, bool) or not isinstance(s, int) or not 0 <= s <= RING_MAX_S:
+        raise HTTPException(status_code=400, detail="s out of range")
+
+    target_uid = users_store.get_uid_for_alias(alias)
+    if target_uid is None:
+        raise HTTPException(status_code=404, detail="unknown recipient")
+    _require_locate_rule(authed, target_uid, "not allowed to ring this user")
+
+    candidates = [
+        d for d in devices_store.list_devices(owner_uid=target_uid) if d.revokedAt is None
+    ]
+    if not candidates:
+        raise HTTPException(status_code=409, detail="no ringable device")
+    device = min(candidates, key=lambda d: d.id)
+
+    try:
+        outcome = ring_cmd.ring(requester_uid=authed.uid, device=device, s=s)
+    except NoRingableDevice:
+        raise HTTPException(status_code=409, detail="no ringable device") from None
+    except CannotRing:
+        raise HTTPException(status_code=409, detail="pager cannot ring") from None
+    return RingResponse(
+        requestId=outcome.request_id,
+        coalesced=outcome.coalesced,
+        online=device.status.state == "online",
+    )

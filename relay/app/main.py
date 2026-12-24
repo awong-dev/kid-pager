@@ -29,6 +29,7 @@ from app.ingest import Ingest
 from app.location import Location
 from app.logging_config import configure_logging, request_id_var
 from app.move_source import MoveError
+from app.ring import Ring
 from app.routers import (
     admin,
     auth_home,
@@ -107,6 +108,7 @@ def create_app(
         app.state.ingest = Ingest(app.state.broker, app.state.routing, settings)
         # Shares the Routing instance so a claimed `loc_req` redelivers through one registry.
         app.state.location = Location(app.state.routing)
+        app.state.ring = Ring(app.state.routing)
         get_db()  # fail fast at startup if Firestore/Auth are misconfigured
         # Under BROKER_MODE=mqtt, device messages go to the same dispatch as the webhook route.
         mqtt_client = app.state.broker if isinstance(app.state.broker, MqttBrokerClient) else None

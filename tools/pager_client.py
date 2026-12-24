@@ -238,6 +238,8 @@ class DeviceClient(MoveMixin):
         self.inbox: list[InboxEntry] = []
         # `kind:"rcpt"` delivery receipts (§3.2), newest last; also appended to `inbox`.
         self.receipts: list[dict[str, Any]] = []
+        # `kind:"cmd"` orders (§3.2), newest last; also appended to `inbox`.
+        self.cmds: list[dict[str, Any]] = []
         self.autoack: str = "off"  # off | on | shown-only
         self.bytes = ByteCounter()
         self._client: mqtt.Client | None = None
@@ -450,6 +452,12 @@ class DeviceClient(MoveMixin):
             if self.move_capable and data.get("rsn") == "moving" and data.get("ref"):
                 self._on_moving_receipt(data["ref"])
             return
+        if kind == "cmd":
+            # §3.2 `kind:"cmd"`: not a thread entry; a ring order is acked `shown` once applied.
+            self.cmds.append(data)
+            if (data.get("cmd") or {}).get("ring") is not None and data.get("id"):
+                self.publish_ack(data["id"], "shown")
+            return
         if kind == "book":
             # §3.2 `kind:"book"`: not a thread entry; applied, then acked `shown` unconditionally.
             self._handle_book(data)
@@ -495,8 +503,10 @@ class DeviceClient(MoveMixin):
         rssi: int = -85,
         fw: str = "sim-0.2.0",
         mb: int | None = None,
+        cmdc: int | None = None,
     ) -> int | None:
-        """Publishes an online `/status`; returns the `n` it carried."""
+        """Publishes an online `/status`; returns the `n` it carried. `cmdc` is the command
+        capability bitmask (PROTOCOL.md §5.1 key 83, CBOR only)."""
         obj: dict[str, Any] = {
             "v": 1,
             "state": "online",
@@ -515,6 +525,8 @@ class DeviceClient(MoveMixin):
         }
         if mb is not None:
             obj["mb"] = mb  # PROTOCOL.md §5.1 key 76: the `rcpt`/long-body capability switch
+        if cmdc is not None and self.wire == "cbor":
+            obj["cmdc"] = cmdc
         if self.ca_fp is not None:
             obj["ca_fp"] = self.ca_fp
         # Reported only while `loc track` is on.

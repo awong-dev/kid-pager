@@ -162,6 +162,15 @@ REGISTRY: tuple[Coll, ...] = (
         links=("device:@id",),
     ),
     _c(
+        "ringReqs",
+        "via:device",
+        "ephemeral",
+        "skip",
+        time_field="createdAt",
+        note="doc id is the device id; the device's last ring order, cleared by the tick",
+        links=("device:@id",),
+    ),
+    _c(
         "locWireIds",
         "via:device",
         "location",

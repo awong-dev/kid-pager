@@ -119,6 +119,9 @@ KEYMAP: dict[str, int] = {
     "br": 80,
     # `book`: the owner's bridge SMS number, absent when none.
     "num": 81,
+    # `/down cmd` (docs/PROTOCOL.md §3.2) and `/status` command capability bitmask (CBOR only).
+    "cmd": 82,
+    "cmdc": 83,
 }
 REVERSE_KEYMAP: dict[int, str] = {v: k for k, v in KEYMAP.items()}
 
@@ -194,6 +197,11 @@ _REVERSE_OTA = {v: k for k, v in OTA_KEYMAP.items()}
 # `cfg.loc = {gnss}`, `gnss` is a bool.
 CFG_LOC_KEYMAP: dict[str, int] = {"gnss": 0}
 _REVERSE_CFG_LOC = {v: k for k, v in CFG_LOC_KEYMAP.items()}
+# `/down cmd` (docs/PROTOCOL.md §3.2): one member per command; `cmd.ring = {s}`.
+CMD_KEYMAP: dict[str, int] = {"ring": 0}
+RING_KEYMAP: dict[str, int] = {"s": 0}
+_REVERSE_CMD = {v: k for k, v in CMD_KEYMAP.items()}
+_REVERSE_RING = {v: k for k, v in RING_KEYMAP.items()}
 
 
 def _ota_to_int(v: dict[str, Any]) -> dict[int, Any]:
@@ -257,6 +265,12 @@ def _value_to_int_keys(name: str, value: Any) -> Any:
         return [{CONTACT_KEYMAP[k]: v for k, v in item.items()} for item in value]
     if name == "p" and isinstance(value, list):
         return [{REQUEST_KEYMAP[k]: v for k, v in item.items()} for item in value]
+    if name == "cmd" and isinstance(value, dict):
+        return {
+            CMD_KEYMAP[k]: {RING_KEYMAP[rk]: rv for rk, rv in v.items()} if k == "ring" else v
+            for k, v in value.items()
+            if k in CMD_KEYMAP
+        }
     if name == "cfg" and isinstance(value, dict):
         out: dict[int, Any] = {}
         for k, v in value.items():
@@ -305,6 +319,17 @@ def _value_to_names(name: str, value: Any) -> Any:
         return [{_REVERSE_CONTACT[k]: v for k, v in item.items()} for item in value]
     if name == "p" and isinstance(value, list):
         return [{_REVERSE_REQUEST[k]: v for k, v in item.items()} for item in value]
+    if name == "cmd" and isinstance(value, dict):
+        # Unknown members and sub-keys are ignored (§3.2).
+        return {
+            _REVERSE_CMD[k]: (
+                {_REVERSE_RING[rk]: rv for rk, rv in v.items() if rk in _REVERSE_RING}
+                if k == CMD_KEYMAP["ring"] and isinstance(v, dict)
+                else v
+            )
+            for k, v in value.items()
+            if k in _REVERSE_CMD
+        }
     if name == "cfg" and isinstance(value, dict):
         out: dict[str, Any] = {}
         for k, v in value.items():

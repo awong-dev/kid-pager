@@ -60,6 +60,8 @@ class DeviceStatus(BaseModel):
     mvc: int | None = None
     # `brc` (docs/PROTOCOL.md §5.1): the pager understands `cfg.br`; only ever `1`.
     brc: int | None = None
+    # `cmdc` (docs/PROTOCOL.md §5.1, key 83): command capability bitmask, bit 0 = `cmd.ring`.
+    cmdc: int | None = None
     locPeriodS: int | None = None
     locMinS: int | None = None
     # Trust state and the pinned CA's short fingerprint.

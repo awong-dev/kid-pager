@@ -325,6 +325,8 @@ class StatusEnvelope(BaseModel):
     # Move capability (key 77): only `1` is legal, anything else drops to `None`; the gate for a
     # `cfg.mv` order. `mv` (key 78) is the move report, CBOR only; a malformed one drops alone.
     mvc: int | None = None
+    # Command capability bitmask (key 83, CBOR only); bit 0 = `cmd.ring`. Zero or malformed drops.
+    cmdc: int | None = None
     mv: MoveReport | None = None
     # Bearer change (keys 79, 80): `brc` gates `cfg.br`, only `1` is legal; `br` is the pager's
     # report, CBOR only; a malformed one drops alone.
@@ -419,6 +421,13 @@ class StatusEnvelope(BaseModel):
     def _check_mvc(cls, value: object) -> int | None:
         return 1 if value == 1 and not isinstance(value, bool) else None
 
+    @field_validator("cmdc", mode="before")
+    @classmethod
+    def _check_cmdc(cls, value: object) -> int | None:
+        if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+            return value
+        return None
+
     @field_validator("brc", mode="before")
     @classmethod
     def _check_brc(cls, value: object) -> int | None:
@@ -511,9 +520,11 @@ class DownEnvelope(BaseModel):
     v: int = 1
     id: str
     ts: int
-    kind: Literal["msg", "loc_req"] = "msg"
+    kind: Literal["msg", "loc_req", "cmd"] = "msg"
     from_: str | None = Field(default=None, alias="from")
     body: str | None = None
+    # The one-shot order on `kind:"cmd"` (§3.2), exactly one member; absent on every other kind.
+    cmd: dict[str, Any] | None = None
     # The author's alias on a group `msg`, where `from` names the group; absent on one-to-one
     # pages and on `loc_req` (docs/PROTOCOL.md §3.1).
     sndr: str | None = None
@@ -561,6 +572,11 @@ class DownEnvelope(BaseModel):
             if self.sndr is not None:
                 # `sndr` is only ever on a `msg`.
                 raise ValueError("loc_req down envelope must not carry 'sndr'")
+        elif self.kind == "cmd":
+            if self.body is not None or self.sndr is not None:
+                raise ValueError("cmd down envelope must not carry 'body' or 'sndr'")
+            if not isinstance(self.cmd, dict) or len(self.cmd) != 1:
+                raise ValueError("cmd down envelope requires exactly one command member")
         else:
             if not self.body:
                 raise ValueError("msg down envelope requires a non-empty body")

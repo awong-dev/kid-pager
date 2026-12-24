@@ -74,6 +74,7 @@ def _seed(fid: str) -> dict[str, str]:
         _put(f"devices/{dev}/{sub}/r1", {"createdAt": NOW, "peerUid": u2})
     _put(f"deviceSecrets/{dev}", {"hmacKey": "x"})
     _put(f"locReqs/{dev}", {"createdAt": NOW})
+    _put(f"ringReqs/{dev}", {"createdAt": NOW})
     _put(f"locWireIds/{dev}_1", {"deviceId": dev, "createdAt": NOW})
     _put(f"setupCodes/sc-{fid}", {"deviceId": dev, "expiresAt": NOW})
     _put(
@@ -198,6 +199,7 @@ def test_purge_device_removes_its_rows_and_keeps_the_owner():
         assert not _exists(f"devices/{dev}/{sub}/r1")
     assert not _exists(f"deviceSecrets/{dev}")
     assert not _exists(f"locReqs/{dev}")
+    assert not _exists(f"ringReqs/{dev}")
     assert not _exists(f"locWireIds/{dev}_1")
     assert not _exists("setupCodes/sc-a")
     assert not _exists(f"contactRequests/{dev}_1")

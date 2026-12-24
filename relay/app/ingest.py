@@ -996,6 +996,7 @@ class Ingest:
                 k
                 for k, v in (
                     ("mvc", env.mvc),
+                    ("cmdc", env.cmdc),
                     ("brc", env.brc),
                     ("battMv", env.batt_mv),
                     ("tempDc", env.temp_dc),
@@ -1024,6 +1025,7 @@ class Ingest:
             gnss=env.gnss,
             mb=env.mb,
             mvc=env.mvc,
+            cmdc=env.cmdc,
             brc=env.brc,
             car=env.car,
             smsLost=env.sms_lost,
@@ -1126,11 +1128,11 @@ class Ingest:
 
     def _republish_unacked(self, device_id: str, *, arriving: bool = False) -> None:
         """The online-edge re-publish (docs/PROTOCOL.md §5.3): pending messages from `pendingDeviceIds`
-        (oldest first, capped at 10, excluding `kind:"loc_req"`), plus the newest unacked `book`/`cfg`,
+        (oldest first, capped at 10, excluding `kind:"loc_req"` and `kind:"cmd"`), plus the newest unacked `book`/`cfg`,
         one each, which do not count against the cap. A pager that has not yet committed its move
         here is not sent an OTA or font job that points outside this server; the commit re-issues it."""
         for msg in messages_store.list_pending_for_device(device_id):
-            if msg.kind == "loc_req":
+            if msg.kind in ("loc_req", "cmd"):
                 continue
             logger.info("re-publishing unacked message %s to device %s", msg.id, device_id)
             self._routing.redeliver_pager(msg, device_id)

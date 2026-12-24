@@ -8,9 +8,10 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from app import deliveries
+from app import deliveries, devcfg
 from app.backends.base import DeliverResult, LinkStep
 from app.broker import BrokerClient
+from app.cmdlife import cmd_expired
 from app.store import conversations as conversations_store
 from app.store import users as users_store
 from app.store.backends import Backend as BackendRow
@@ -30,6 +31,7 @@ def _build_down_obj(
     from_: str,
     body: str | None,
     sndr: str | None = None,
+    cmd: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The down envelope's fields (docs/PROTOCOL.md §3.1/§3.2); `sndr` only on a group page."""
     obj: dict[str, Any] = {"v": 1, "id": msg_id, "ts": ts}
@@ -38,7 +40,9 @@ def _build_down_obj(
     obj["from"] = from_
     if sndr is not None:
         obj["sndr"] = sndr
-    if kind != "loc_req":
+    if kind == "cmd":
+        obj["cmd"] = cmd
+    elif kind != "loc_req":
         obj["body"] = body
     obj["ack"] = None
     return obj
@@ -63,7 +67,9 @@ class PagerBackend:
             logger.warning("pager backend %s has no deviceId configured", backend.id)
             return DeliverResult(ok=False, state="failed", error="pager backend missing deviceId")
 
-        down_kind = "loc_req" if msg.kind == "loc_req" else "msg"
+        if msg.kind == "cmd" and cmd_expired(msg):
+            return DeliverResult(ok=False, state="queued", error="command expired")
+        down_kind = msg.kind if msg.kind in ("loc_req", "cmd") else "msg"
         from_alias, sndr_alias = self._from_and_sndr(msg, down_kind)
         obj = _build_down_obj(
             msg_id=msg.id,
@@ -72,7 +78,10 @@ class PagerBackend:
             from_=from_alias,
             body=msg.body,
             sndr=sndr_alias,
+            cmd=msg.cmd,
         )
+        if down_kind == "cmd":
+            devcfg._assert_within_envelope_limit(obj)
         ok = self._broker.publish_down(device_id, obj)
         if ok:
             deliveries.mark_sent(msg.id, backend.id, kind=self.kind)
