@@ -27,7 +27,7 @@ ACK_SCREEN_REASONS = ("locked", "screen_off")
 SCREEN_WORDS = {
     "locked": "is locked",
     "screen_off": "screen will not turn on",
-    "secure": "has a PIN, pattern or password screen lock",
+    "secure": "has a PIN or password lock",
 }
 SCREEN_FLAG = "screen"
 
@@ -74,7 +74,7 @@ def degraded_text(flags: list[str], screen_reason: str | None = None) -> str:
         parts.append("Bridge phone lost " + " and ".join(lost) + ".")
     if SCREEN_FLAG in flags:
         what = SCREEN_WORDS.get(screen_reason or "", SCREEN_WORDS["locked"])
-        parts.append(f"Bridge phone {what}. Chat replies that open the app fail until it is fixed.")
+        parts.append(f"Bridge phone {what}. App-driven chat replies will fail.")
     return " ".join(parts)
 
 

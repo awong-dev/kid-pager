@@ -271,7 +271,7 @@ def test_a_locked_ack_degrades_the_bridge_until_a_tier2_action_gets_through(
     broker.clear()
     _ack(client, bridge, headers, "ob_a", "failed", "locked", 2)
     (text,) = _texts(broker)
-    assert text == "Bridge phone is locked. Chat replies that open the app fail until it is fixed."
+    assert text == "Bridge phone is locked. App-driven chat replies will fail."
     fresh = bridges_store.get(bridge.id)
     assert fresh and fresh.screenBlocked == "locked"
     assert fresh.health and fresh.health.state == "degraded" and fresh.health.flags == ["screen"]
@@ -290,10 +290,17 @@ def test_a_locked_ack_degrades_the_bridge_until_a_tier2_action_gets_through(
     assert fresh.health and fresh.health.state == "ok" and not fresh.health.flags
 
 
+def test_screen_notices_fit_the_pager():
+    from app import notices
+
+    for reason in bridge_health.SCREEN_WORDS:
+        assert len(bridge_health.degraded_text(["screen"], reason).encode()) <= notices.NOTICE_MAX_BYTES
+
+
 def test_degraded_text_names_lost_capabilities_and_the_screen():
     assert bridge_health.degraded_text(["sms", "screen"], "screen_off") == (
         "Bridge phone lost SMS role. Bridge phone screen will not turn on. "
-        "Chat replies that open the app fail until it is fixed."
+        "App-driven chat replies will fail."
     )
 
 
@@ -307,10 +314,7 @@ def test_a_secure_screen_lock_in_the_heartbeat_degrades_at_once(
     broker.clear()
     _heartbeat(client, headers, locked=True, lockSecure=True)
     (text,) = _texts(broker)
-    assert text == (
-        "Bridge phone has a PIN, pattern or password screen lock. "
-        "Chat replies that open the app fail until it is fixed."
-    )
+    assert text == "Bridge phone has a PIN or password lock. App-driven chat replies will fail."
     fresh = bridges_store.get(bridge.id)
     assert fresh and fresh.health and fresh.health.flags == ["screen"]
     _heartbeat(client, headers, locked=False, lockSecure=False)
