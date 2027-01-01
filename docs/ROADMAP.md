@@ -116,6 +116,10 @@ Open work, unverified items and decisions still needed. Items that are done are 
   fails for ten maximal-length contacts. The case was found while adding `t:"grp"`, at 707 bytes
   against a 640-byte cap. Either the cap, the count or the field lengths must give. Not verified
   against the current limits.
+- System notices are clipped to 90 bytes for the pager (`NOTICE_MAX_BYTES` in
+  `relay/app/notices.py`). Find out where 90 comes from and whether the firmware or the wire
+  needs it; the cap looks self-imposed, like the 640-byte cfg cap above. A longer notice is cut
+  mid-word. Review the other size caps for the same reason.
 - Alerts retention: verify the `alertsDays` sweep mechanics (`docs/RETENTION_DESIGN.md`).
 - `ca_resolve.resolve_broker_ca()` is never called at startup. The CA comes only from
   `BROKER_CA_PEM`.
