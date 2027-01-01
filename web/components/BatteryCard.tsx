@@ -147,7 +147,8 @@ export default function BatteryCard({ deviceId }: { deviceId: string }) {
     let mah = 0;
     for (const s of withBs) mah += sampleMah(s, model) ?? 0;
     const perDay = (mah * 86400) / totals.dt;
-    return { perDay, daysFromFull: perDay > 0 ? (model.capacityMah * model.usableFrac) / perDay : null };
+    const usableMah = model.capacityMah * model.usableFrac;
+    return { perDay, usableMah, daysFromFull: perDay > 0 ? usableMah / perDay : null };
   }, [model, withBs, totals.dt]);
 
   const mvSource = useMemo(() => voltageSource(samples), [samples]);
@@ -277,9 +278,9 @@ export default function BatteryCard({ deviceId }: { deviceId: string }) {
                   <Stack direction="row" spacing={2} sx={{ alignItems: "center", flexWrap: "wrap" }}>
                     <Typography variant="subtitle1">
                       {drain
-                        ? `≈ ${drain.perDay.toFixed(1)} mAh/day${
-                            drain.daysFromFull != null ? ` → ≈ ${Math.round(drain.daysFromFull)} days from full` : ""
-                          }`
+                        ? drain.daysFromFull != null
+                          ? `Full charge lasts ~${Math.round(drain.daysFromFull)} days`
+                          : `≈ ${drain.perDay.toFixed(1)} mAh/day`
                         : "Modelled drain unavailable"}
                     </Typography>
                     <Chip
@@ -288,11 +289,18 @@ export default function BatteryCard({ deviceId }: { deviceId: string }) {
                       color={serverModel?.source === "fit" ? "success" : "warning"}
                     />
                   </Stack>
+                  {drain && (
+                    <Typography variant="caption" color="text.secondary">
+                      ≈ {drain.perDay.toFixed(1)} mAh/day, estimated from the pager&apos;s activity counters and the
+                      model&apos;s currents, not measured. Assumes {Math.round(drain.usableMah)} mAh usable.
+                    </Typography>
+                  )}
 
                   {gauge && (
-                    <Tooltip title="Measured by the battery fuel gauge, which estimates charge from voltage. Short windows are noisy; read the total, not single samples.">
+                    <Tooltip title="The fuel gauge reports percent of charge, which it estimates from voltage; it does not measure current. mAh here is that percent drop times the model's nominal capacity. Short windows are noisy; read the total, not single samples.">
                       <Typography variant="body2">
-                        Measured by fuel gauge: {gauge.measuredMah.toFixed(1)} mAh,{" "}
+                        Fuel gauge: charge fell {((gauge.measuredMah / model.capacityMah) * 100).toFixed(1)}%, taken as{" "}
+                        {gauge.measuredMah.toFixed(1)} mAh of a nominal {model.capacityMah} mAh,{" "}
                         {(gauge.measuredMah / (gauge.seconds / 3600)).toFixed(1)} mA avg over{" "}
                         {fmtHours(gauge.seconds)} (model over the same windows:{" "}
                         {(gauge.modelMah / (gauge.seconds / 3600)).toFixed(1)} mA, {gauge.modelMah.toFixed(1)} mAh)
