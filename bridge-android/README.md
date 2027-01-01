@@ -105,10 +105,12 @@ heartbeat, so installing WhatsApp after pairing is picked up on the next heartbe
 Tier 2 notes:
 - **Screen.** Every tier-2 action (send or `inspect`, any app) first turns the display on with a
   wake lock, since no app window is active while it sleeps. Acks `screen_off` (the display stayed
-  dark: check Settings → Apps → Special app access → Turn screen on), `locked` (a keyguard is up:
-  screen lock must be **None**), `no_window` (the app never came to the front) and `timeout` are
+  dark: check Settings → Apps → Special app access → Turn screen on), `locked` (a keyguard is up
+  that tier 2 could not dismiss: a swipe lock is dismissed through `UnlockActivity`, a PIN,
+  pattern, password or locked SIM is not, so screen lock must be **None** or Swipe), `no_window` (the app never came to the front) and `timeout` are
   about the phone, not the conversation; `ui_changed` means the app was in front and a
-  selector missed. The screen wake is not yet verified on a phone.
+  selector missed. The screen wake and the swipe-lock dismissal are not yet verified on a phone. The heartbeat
+  carries `locked` and `lockSecure`; the relay marks the bridge degraded while `lockSecure` is true.
 - **Ban risk.** Tier 2 drives the WhatsApp UI with the accessibility service. WhatsApp's terms
   forbid automation and its anti-abuse systems have banned accounts for far less; keep this
   account disposable (a second SIM, not the family's main number). Tier 1 (the notification

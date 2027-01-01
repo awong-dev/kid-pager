@@ -43,6 +43,8 @@ object Status {
         val charging: Boolean? = null,
         val batteryExempt: Boolean? = null,
         val carrier: Carrier? = null,
+        val locked: Boolean? = null,
+        val lockSecure: Boolean? = null,
     ) {
         val caps get() = RelayClient.Caps(
             sms = simNumber != null && smsDefault,
@@ -69,6 +71,8 @@ object Status {
             if (charging != null) put("charging", charging)
             if (batteryExempt != null) put("batteryExempt", batteryExempt)
             if (carrier != null) put("carrier", carrier.toJson())
+            if (locked != null) put("locked", locked)
+            if (lockSecure != null) put("lockSecure", lockSecure)
         }
     }
 
@@ -87,7 +91,12 @@ object Status {
         charging = charging(ctx),
         batteryExempt = try { batteryExempt(ctx) } catch (e: Exception) { null },
         carrier = carrier(ctx),
+        locked = keyguard(ctx)?.isKeyguardLocked,
+        lockSecure = keyguard(ctx)?.isKeyguardSecure,
     )
+
+    /** `isKeyguardSecure` is a PIN, pattern, password or locked SIM: what tier 2 cannot dismiss. */
+    fun keyguard(ctx: Context): android.app.KeyguardManager? = ctx.getSystemService(android.app.KeyguardManager::class.java)
 
     fun battery(ctx: Context): Int =
         (ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -169,7 +178,7 @@ object Status {
     }
 
     fun describe(s: Snapshot): String = buildString {
-        append("battery ${s.battery}%  listener ${s.listenerBound}  smsDefault ${s.smsDefault}  a11y ${s.accessibility}  whatsapp ${s.whatsapp}\n")
+        append("battery ${s.battery}%  listener ${s.listenerBound}  smsDefault ${s.smsDefault}  a11y ${s.accessibility}  whatsapp ${s.whatsapp}  locked ${s.locked}  lockSecure ${s.lockSecure}\n")
         append("accounts ${s.accounts}  sim ${Log.redact(s.simNumber)}  voice ${Log.redact(s.voiceNumber)}  fcm ${s.fcm}  poll ${s.pollSec}s")
     }
 }

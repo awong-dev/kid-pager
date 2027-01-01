@@ -251,3 +251,81 @@ def test_unpair_clears_health_and_closes_the_alerts(
     assert resp.status_code == 200 and resp.json()["health"] is None
     assert alerts_store.get(world.family_id, f"sys_bridge_offline_{bridge.id}").status == "handled"
     assert bridge_health.evaluate_all(broker=broker) == 0
+
+
+def _ack(client: TestClient, bridge, headers: dict, ob_id: str, state: str, reason: str | None, tier: int):
+    from app.store import bridge_outbox
+
+    assert bridge_outbox.enqueue_probe(bridge, ob_id, "https://chat.google.com/dm/x") is not None
+    resp = client.post(
+        f"/bridge/outbox/{ob_id}/ack", json={"state": state, "reason": reason, "tier": tier}, headers=headers
+    )
+    assert resp.status_code == 204, resp.text
+
+
+def test_a_locked_ack_degrades_the_bridge_until_a_tier2_action_gets_through(
+    client: TestClient, world: World, broker: FakeBrokerClient
+):
+    bridge, headers = _setup(client, world)
+    _heartbeat(client, headers)
+    broker.clear()
+    _ack(client, bridge, headers, "ob_a", "failed", "locked", 2)
+    (text,) = _texts(broker)
+    assert text == "Bridge phone is locked. Chat replies that open the app fail until it is fixed."
+    fresh = bridges_store.get(bridge.id)
+    assert fresh and fresh.screenBlocked == "locked"
+    assert fresh.health and fresh.health.state == "degraded" and fresh.health.flags == ["screen"]
+    # Repeats, heartbeats and tier-1 outcomes change nothing.
+    _ack(client, bridge, headers, "ob_b", "failed", "locked", 2)
+    _ack(client, bridge, headers, "ob_c", "failed", "no_link", 1)
+    _heartbeat(client, headers)
+    assert len(_texts(broker)) == 1
+    fresh = bridges_store.get(bridge.id)
+    assert fresh and fresh.health and fresh.health.flags == ["screen"]
+    # A tier-2 action that got past the lock screen clears it, even one that then failed.
+    _ack(client, bridge, headers, "ob_d", "failed", "ui_changed", 2)
+    assert _texts(broker)[-1] == "Bridge phone is fully working again."
+    fresh = bridges_store.get(bridge.id)
+    assert fresh and fresh.screenBlocked is None
+    assert fresh.health and fresh.health.state == "ok" and not fresh.health.flags
+
+
+def test_degraded_text_names_lost_capabilities_and_the_screen():
+    assert bridge_health.degraded_text(["sms", "screen"], "screen_off") == (
+        "Bridge phone lost SMS role. Bridge phone screen will not turn on. "
+        "Chat replies that open the app fail until it is fixed."
+    )
+
+
+def test_a_secure_screen_lock_in_the_heartbeat_degrades_at_once(
+    client: TestClient, world: World, broker: FakeBrokerClient
+):
+    bridge, headers = _setup(client, world)
+    _heartbeat(client, headers, locked=True, lockSecure=False)
+    fresh = bridges_store.get(bridge.id)
+    assert fresh and fresh.health and fresh.health.state == "ok"  # a swipe lock is dismissed by the app
+    broker.clear()
+    _heartbeat(client, headers, locked=True, lockSecure=True)
+    assert _texts(broker) == [
+        "Bridge phone has a PIN, pattern or password screen lock. "
+        "Chat replies that open the app fail until it is fixed."
+    ]
+    fresh = bridges_store.get(bridge.id)
+    assert fresh and fresh.health and fresh.health.flags == ["screen"]
+    _heartbeat(client, headers, locked=False, lockSecure=False)
+    assert _texts(broker)[-1] == "Bridge phone is fully working again."
+
+
+def test_a_heartbeat_with_no_lock_screen_clears_a_locked_ack(
+    client: TestClient, world: World, broker: FakeBrokerClient
+):
+    bridge, headers = _setup(client, world)
+    _heartbeat(client, headers)
+    _ack(client, bridge, headers, "ob_a", "failed", "locked", 2)
+    _heartbeat(client, headers)  # an app that does not report the lock changes nothing
+    fresh = bridges_store.get(bridge.id)
+    assert fresh and fresh.screenBlocked == "locked"
+    _heartbeat(client, headers, locked=False, lockSecure=False)
+    fresh = bridges_store.get(bridge.id)
+    assert fresh and fresh.screenBlocked is None
+    assert fresh.health and fresh.health.state == "ok"

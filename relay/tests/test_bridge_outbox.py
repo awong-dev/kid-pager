@@ -275,6 +275,39 @@ def test_bridge_backend_deliver_enqueues_and_unpaired_fails(
     assert messages_store.get_message(m2.id).deliveries["bridge"].state == "failed"
 
 
+def test_send_link_falls_back_to_the_row_then_the_chat_deep_link(client: TestClient, world: World):
+    from app.backends.bridge import BridgeConfig, send_link
+    from app.store import bridge_conversations
+
+    bridge, _ = pair_bridge(client, world)
+
+    def seen(conv_id: str, is_group: bool, link: str | None):
+        return bridge_conversations.upsert_seen(
+            bridge, source="gchat", conversation_id=conv_id, title="t", is_group=is_group,
+            link=link, speaker=None, people=[], preview="hi",
+        )
+
+    def cfg(conv_id: str, source: str = "gchat", link: str | None = None):
+        return BridgeConfig(bridgeId=bridge.id, source=source, conversationId=conv_id, link=link)
+
+    assert send_link(cfg("AAA", link="l"), seen("AAA", True, "row")) == "l"
+    assert send_link(cfg("AAA"), seen("AAA", True, "row")) == "row"
+    assert send_link(cfg("BBB"), seen("BBB", True, None)) == "https://chat.google.com/room/BBB"
+    assert send_link(cfg("CCC"), seen("CCC", False, None)) == "https://chat.google.com/dm/CCC"
+    assert send_link(cfg("spaces/DDD"), seen("spaces/DDD", False, None)) is None
+    assert send_link(cfg("1@g.us", source="whatsapp"), seen("1@g.us", True, None)) is None
+    assert send_link(cfg("EEE"), None) is None
+
+
+def test_whatsapp_title_drops_the_unread_count():
+    from app.store.bridge_conversations import clean_title
+
+    assert clean_title("whatsapp", "Soccer team (parents + kids) (3 messages)") == "Soccer team (parents + kids)"
+    assert clean_title("whatsapp", "MDM") == "MDM"
+    assert clean_title("gchat", "Notes (3 messages)") == "Notes (3 messages)"
+    assert clean_title("whatsapp", None) is None
+
+
 def test_outbox_long_poll_returns_at_once_when_an_item_exists_and_waits_otherwise(
     client: TestClient, world: World
 ):

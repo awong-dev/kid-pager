@@ -22,6 +22,14 @@ BATTERY_OK_PCT = 25
 # What a lost flag is called in the pager text.
 FLAG_WORDS = {"sms": "SMS role", "listener": "chat alerts", "accessibility": "screen access"}
 CAPABILITIES = ("sms", "listener", "accessibility")
+# Ack reasons for a phone that could not show an app; they raise the `screen` flag.
+ACK_SCREEN_REASONS = ("locked", "screen_off")
+SCREEN_WORDS = {
+    "locked": "is locked",
+    "screen_off": "screen will not turn on",
+    "secure": "has a PIN, pattern or password screen lock",
+}
+SCREEN_FLAG = "screen"
 
 
 def offline_after_s() -> int:
@@ -59,12 +67,24 @@ def offline_text(bridge: Bridge, since: int) -> str:
     return f"Bridge phone offline since {clockfmt.clock(since, bridge.familyId)}. SMS and chat pages will wait."
 
 
-def degraded_text(flags: list[str]) -> str:
-    return "Bridge phone lost " + " and ".join(FLAG_WORDS[f] for f in flags) + "."
+def degraded_text(flags: list[str], screen_reason: str | None = None) -> str:
+    parts = []
+    lost = [FLAG_WORDS[f] for f in flags if f in FLAG_WORDS]
+    if lost:
+        parts.append("Bridge phone lost " + " and ".join(lost) + ".")
+    if SCREEN_FLAG in flags:
+        what = SCREEN_WORDS.get(screen_reason or "", SCREEN_WORDS["locked"])
+        parts.append(f"Bridge phone {what}. Chat replies that open the app fail until it is fixed.")
+    return " ".join(parts)
 
 
 def battery_text(pct: int) -> str:
     return f"Bridge phone battery is {pct}% and not charging."
+
+
+def screen_reason(bridge: Bridge) -> str | None:
+    """Why app-driven sends cannot work: the phone's own report first, then the last ack."""
+    return "secure" if bridge.status.lockSecure else bridge.screenBlocked
 
 
 def _notify(bridge: Bridge, code: str, text: str, **kw) -> None:
@@ -121,6 +141,8 @@ def evaluate(
             expect.add("sms")
         h.expect = [c for c in CAPABILITIES if c in expect]
         flags = [c for c in CAPABILITIES if c in expect and not ok_now[c]]
+        if screen_reason(bridge):
+            flags.append(SCREEN_FLAG)
         _step_degraded(bridge, h, flags, last, broker)
         _step_battery(bridge, h, last, broker)
 
@@ -172,7 +194,13 @@ def _step_degraded(
     h.degraded = _track(tr)
     h.flags = flags
     if announce:
-        _notify(bridge, "bridge_degraded", degraded_text(flags), since=tr.since, broker=broker)
+        _notify(
+            bridge,
+            "bridge_degraded",
+            degraded_text(flags, screen_reason(bridge)),
+            since=tr.since,
+            broker=broker,
+        )
 
 
 def _step_battery(bridge: Bridge, h: BridgeHealth, t: int, broker: BrokerClient | None) -> None:
@@ -189,6 +217,27 @@ def _step_battery(bridge: Bridge, h: BridgeHealth, t: int, broker: BrokerClient 
         tr, _ = notices.enter_ok(tr, t)
         h.battery = _track(tr)
         _resolve(bridge, "bridge_battery")
+
+
+def on_ack(
+    bridge: Bridge, state: str, reason: str | None, tier: int, *, broker: BrokerClient | None = None
+) -> None:
+    """Called once when an outbox row transitions on an ack. Never raises into the ack."""
+    try:
+        if state == "failed" and reason in ACK_SCREEN_REASONS:
+            blocked = reason
+        elif tier == 2:
+            blocked = None  # the action got past the screen, whatever came next
+        else:
+            return
+        if blocked == bridge.screenBlocked:
+            return
+        bridges_store.set_screen_blocked(bridge.id, blocked)
+        fresh = bridges_store.get(bridge.id)
+        if fresh is not None:
+            evaluate(fresh, heartbeat=True, broker=broker)
+    except Exception:
+        logger.exception("bridge health ack hook failed bridge=%s", bridge.id)
 
 
 def forget(bridge: Bridge) -> None:

@@ -4,6 +4,7 @@ Android shortcut ids and notification keys may contain `/` and `|`, which break 
 from __future__ import annotations
 
 import hashlib
+import re
 from datetime import datetime
 from typing import Any, Literal
 
@@ -63,6 +64,16 @@ class BridgeConversation(BaseModel):
 
 def conv_ref(conversation_id: str) -> str:
     return hashlib.sha256(conversation_id.encode()).hexdigest()[:16]
+
+
+# WhatsApp appends the unread count to a group's notification title.
+WA_UNREAD_SUFFIX = re.compile(r"\s+\(\d+ messages?\)$")
+
+
+def clean_title(source: str, title: str | None) -> str | None:
+    if title and source == "whatsapp":
+        return WA_UNREAD_SUFFIX.sub("", title) or title
+    return title
 
 
 def row_id(bridge_id: str, conversation_id: str) -> str:

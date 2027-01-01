@@ -56,6 +56,13 @@ stored link and report the title and people without sending anything.
    `bridgeConversations.health {state: "ok", okAt}`. A `failed` ack with `no_link`, `no_match`,
    `ui_changed` or `app_missing` sets `state: "failing", reason, failAt`. `screen_off`, `locked`,
    `no_window` and `timeout` mean the phone could not show the app, and are not strikes.
+   `locked` and `screen_off` instead set `bridges/{id}.screenBlocked` (`bridge_health.on_ack`),
+   which adds the `screen` flag to the bridge's degraded track and sends `bridge_degraded`; the
+   next tier-2 ack with any other outcome clears it. Probes keep running while `screen` is the
+   only flag, so an unlocked phone is noticed by the next probe. The phone's heartbeat carries
+   `locked` (a lock screen is up) and `lockSecure` (it needs a PIN, pattern or password):
+   `lockSecure` raises `screen` at once, and `locked: false` clears `screenBlocked`. The app
+   dismisses a swipe lock itself, so `locked: true` alone is not a fault.
 9. **Active probe, sparingly.** For a subscribed Google Chat or Google Voice conversation with a
    stored link and no `okAt` in the last 7 days, the tick enqueues one `inspect` item
    (`ob_hc_<ref>_<yyyymmdd>`), at most one per bridge per hour, only while the bridge is `ok`

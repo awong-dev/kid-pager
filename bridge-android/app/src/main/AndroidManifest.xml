@@ -43,6 +43,14 @@
             </intent-filter>
         </activity>
         <activity android:name=".LogActivity" android:exported="false" />
+        <!-- Tier 2 dismisses a swipe lock screen through this. -->
+        <activity
+            android:name=".UnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <service
             android:name=".BridgeService"

@@ -347,9 +347,11 @@ export interface BridgeStatus {
   unpaired?: boolean;
   charging?: boolean | null;
   batteryExempt?: boolean | null;
+  locked?: boolean | null;
+  lockSecure?: boolean | null;
 }
 
-// `since` is epoch seconds; `flags` names what is degraded (e.g. "sms", "listener").
+// `since` is epoch seconds; `flags` names what is degraded (e.g. "sms", "listener", "screen").
 export interface BridgeHealth {
   state: "ok" | "offline" | "degraded";
   since: number;

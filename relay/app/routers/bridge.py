@@ -192,6 +192,8 @@ class HeartbeatStatus(BaseModel):
     charging: bool | None = None
     batteryExempt: bool | None = None
     carrier: SimInfo | None = None
+    locked: bool | None = None
+    lockSecure: bool | None = None
 
 
 class HeartbeatRequest(BaseModel):
@@ -226,10 +228,12 @@ def heartbeat(
                 status[key] = None
         elif key in status:
             status[key] = None
-    for key in ("charging", "batteryExempt", "carrier"):
+    for key in ("charging", "batteryExempt", "carrier", "locked", "lockSecure"):
         if status.get(key) is None:
             status.pop(key, None)  # absent = unknown: keep what is stored
     bridges_store.touch(bridge.id, status, req.fcmToken)
+    if status.get("locked") is False and bridge.screenBlocked:
+        bridges_store.set_screen_blocked(bridge.id, None)  # the phone says no lock screen is up
     if status.get("whatsapp") is None:
         status.pop("whatsapp", None)
     if status.get("listenerBound") is None:
@@ -348,6 +352,7 @@ def ack_outbox(
     item, transitioned = acked
     apply_ack_to_delivery(item)
     if transitioned:
+        bridge_health.on_ack(bridge, item.state, item.reason, req.tier)
         link_health.on_ack(bridge, item)
         carriers_service.on_ack(bridge, item, req.parts if req.state == "sent" else None)
     if transitioned and req.tier == 2:
@@ -531,7 +536,7 @@ def _handle_chat_event(
         event = event.model_copy(
             update={"sender": event.sender.model_copy(update={"name": event.sender.name.lstrip("~").strip()})}
         )
-    title = conv.title
+    title = bridge_conversations.clean_title(event.source, conv.title)
     if not conv.isGroup and not title:
         # a 1:1 row is titled by the peer's display name
         title = event.sender.name or None

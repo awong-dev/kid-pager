@@ -71,8 +71,12 @@ export function HealthChip({ health, unpaired }: { health: BridgeHealth | null |
     return <Chip size="small" color="error" label={`offline since ${new Date(health.since * 1000).toLocaleString()}`} />;
   }
   if (health.state === "degraded") {
-    const what = health.flags.map((f) => FLAG_WORDS[f] ?? f).join(", ");
-    return <Chip size="small" color="warning" label={`degraded: lost ${what}`} />;
+    const lost = health.flags.filter((f) => f !== "screen").map((f) => FLAG_WORDS[f] ?? f);
+    const what = [
+      ...(lost.length ? [`lost ${lost.join(", ")}`] : []),
+      ...(health.flags.includes("screen") ? ["screen locked, app-driven replies fail"] : []),
+    ].join("; ");
+    return <Chip size="small" color="warning" label={`degraded: ${what}`} />;
   }
   return <Chip size="small" color="success" label="ok" />;
 }
@@ -133,6 +137,7 @@ function BridgePhoneCard(p: BridgePhoneCardProps) {
             <StatusChip label="listener" ok={st.listenerBound} />
             {sim && <StatusChip label="SMS app" ok={st.smsDefault} />}
             <StatusChip label="accessibility" ok={st.accessibility} />
+            {st.lockSecure != null && <StatusChip label={st.lockSecure ? "screen lock set" : "no screen lock"} ok={!st.lockSecure} />}
             {b.caps?.whatsapp && <Chip size="small" color="success" label="WhatsApp" />}
           </Stack>
 

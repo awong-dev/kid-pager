@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from pydantic import BaseModel, ConfigDict
 
@@ -26,6 +27,19 @@ class BridgeConfig(BaseModel):
     source: str = "gchat"
     conversationId: str | None = None
     link: str | None = None
+
+
+CHAT_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+
+def send_link(config: BridgeConfig, row: bridge_conversations.BridgeConversation | None) -> str | None:
+    """The backend's link, else the conversation row's, else the Chat deep link for its id."""
+    link = config.link or (row.link if row is not None else None)
+    if link or row is None or config.source != "gchat":
+        return link
+    if not config.conversationId or not CHAT_ID_RE.match(config.conversationId):
+        return None
+    return f"https://chat.google.com/{'room' if row.isGroup else 'dm'}/{config.conversationId}"
 
 
 def apply_outbox_state(
@@ -63,10 +77,15 @@ class BridgeBackend:
         if msg.kind != "text" or not msg.body:
             deliveries.mark_failed(msg.id, backend.id, error="unsupported", kind=self.kind)
             return DeliverResult(ok=False, state="failed", error="unsupported")
-        to: dict[str, str | None] = {"conversationId": config.conversationId, "link": config.link}
+        to: dict[str, str | None] = {
+            "conversationId": config.conversationId,
+            "link": send_link(config, row),
+        }
         if config.conversationId:
             # Tier 2 finds a conversation by its title (all chat sources).
-            title = row.title if row is not None else None
+            title = (
+                bridge_conversations.clean_title(config.source, row.title) if row is not None else None
+            )
             if title:
                 to["title"] = title
         item = bridge_outbox.enqueue_send(

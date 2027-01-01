@@ -36,6 +36,8 @@ PHONE_STATUS_KEYS = (
     "charging",
     "batteryExempt",
     "carrier",
+    "locked",
+    "lockSecure",
 )
 
 
@@ -56,7 +58,7 @@ class BridgeHealth(BaseModel):
 
     state: Literal["ok", "offline", "degraded"] = "ok"
     since: int = 0
-    # Lost capabilities while degraded: `sms`, `listener`, `accessibility`.
+    # What is wrong while degraded: `sms`, `listener`, `accessibility`, `screen`.
     flags: list[str] = Field(default_factory=list)
     # Last announced offline.
     notifiedAt: int | None = None
@@ -91,6 +93,10 @@ class BridgeStatus(BaseModel):
     batteryExempt: bool | None = None
     # TelephonyManager: {simOperator: "<mccmnc>", simName, netName}, each optional.
     carrier: SimInfo | None = None
+    # KeyguardManager: a lock screen is up now; the lock needs a PIN, pattern or password
+    # (the app dismisses a swipe lock itself). None from an app that does not report them.
+    locked: bool | None = None
+    lockSecure: bool | None = None
 
 
 class BridgeCaps(BaseModel):
@@ -124,6 +130,9 @@ class Bridge(BaseModel):
     carrier: CarrierState | None = None
     # Epoch seconds of the last active link probe enqueued on this bridge.
     linkProbeAt: int | None = None
+    # Relay-owned: the last ack reason that says the phone could not show an app
+    # (`locked`, `screen_off`); cleared by the next tier-2 action that got past the screen.
+    screenBlocked: str | None = None
 
     @property
     def paired(self) -> bool:
@@ -288,6 +297,10 @@ def touch_seen(bridge_id: str) -> None:
     _update(bridge_id, {"lastSeenAt": SERVER_TIMESTAMP})
 
 
+def set_screen_blocked(bridge_id: str, reason: str | None) -> None:
+    _update(bridge_id, {"screenBlocked": reason})
+
+
 def set_health(bridge_id: str, health: BridgeHealth | None) -> None:
     _update(bridge_id, {"health": health.model_dump() if health is not None else None})
 
@@ -323,7 +336,13 @@ def unpair(bridge_id: str) -> None:
     """Clears the token and FCM token, keeps the row."""
     _update(
         bridge_id,
-        {"tokenHash": None, "fcmToken": None, "status.unpaired": True, "health": None},
+        {
+            "tokenHash": None,
+            "fcmToken": None,
+            "status.unpaired": True,
+            "health": None,
+            "screenBlocked": None,
+        },
     )
 
 

@@ -27,6 +27,7 @@ class BridgeAccessibilityService : AccessibilityService() {
         private const val POLL_MS = 400L
         private const val SEARCH_TIER2_TIMEOUT_MS = 30_000L
         private const val SCREEN_ON_TIMEOUT_MS = 3_000L
+        private const val KEYGUARD_TIMEOUT_MS = 4_000L
     }
 
     data class Inspected(val conversationId: String, val title: String?, val isGroup: Boolean, val people: List<String>)
@@ -131,11 +132,11 @@ class BridgeAccessibilityService : AccessibilityService() {
      * the result for a phone that cannot show an app (`screen_off`, `locked`) or ran out of time.
      */
     private suspend fun <T : Any> driven(timeoutMs: Long, fail: (String) -> T, block: suspend () -> T): T = mutex.withLock {
-        val wake = wakeScreen(timeoutMs + SCREEN_ON_TIMEOUT_MS)
+        val wake = wakeScreen(timeoutMs + SCREEN_ON_TIMEOUT_MS + KEYGUARD_TIMEOUT_MS)
         try {
             when {
                 !awaitScreenOn() -> { Log.w(TAG, "screen did not turn on"); fail("screen_off") }
-                getSystemService(KeyguardManager::class.java).isKeyguardLocked -> { Log.w(TAG, "keyguard is up"); fail("locked") }
+                !dismissKeyguard() -> fail("locked")
                 else -> withTimeoutOrNull(timeoutMs) {
                     try { block() } finally { performGlobalAction(GLOBAL_ACTION_HOME) }
                 } ?: fail("timeout")
@@ -143,6 +144,26 @@ class BridgeAccessibilityService : AccessibilityService() {
         } finally {
             if (wake.isHeld) wake.release()
         }
+    }
+
+    /** True when no lock screen is up, after dismissing a swipe lock; a secure one stays. */
+    private suspend fun dismissKeyguard(): Boolean {
+        val km = getSystemService(KeyguardManager::class.java)
+        if (!km.isKeyguardLocked) return true
+        if (km.isKeyguardSecure) { Log.w(TAG, "keyguard is up and secure"); return false }
+        try {
+            startActivity(Intent(this, UnlockActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Log.w(TAG, "unlock activity: ${e.message}")
+            return false
+        }
+        val end = System.currentTimeMillis() + KEYGUARD_TIMEOUT_MS
+        while (km.isKeyguardLocked) {
+            if (System.currentTimeMillis() >= end) { Log.w(TAG, "keyguard did not dismiss"); return false }
+            delay(100)
+        }
+        Log.i(TAG, "keyguard dismissed")
+        return true
     }
 
     /** No app window is active while the display sleeps, so tier 2 lights it first. */

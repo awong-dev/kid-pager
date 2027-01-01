@@ -203,7 +203,11 @@ def enqueue_probes(*, now: int | None = None) -> int:
             bridge = bridges_store.get(bridge_id)
             if bridge is None or not bridge.paired or not bridge.status.accessibility:
                 continue
-            if bridge.health is None or bridge.health.state != "ok":
+            # A phone degraded only by its screen is still probed: the next probe that opens
+            # the app is what clears the flag.
+            if bridge.health is None or not (
+                bridge.health.state == "ok" or bridge.health.flags == ["screen"]
+            ):
                 continue
             if bridge.linkProbeAt is not None and now_s - bridge.linkProbeAt < PROBE_EVERY_S:
                 continue
