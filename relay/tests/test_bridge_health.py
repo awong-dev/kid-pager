@@ -306,10 +306,11 @@ def test_a_secure_screen_lock_in_the_heartbeat_degrades_at_once(
     assert fresh and fresh.health and fresh.health.state == "ok"  # a swipe lock is dismissed by the app
     broker.clear()
     _heartbeat(client, headers, locked=True, lockSecure=True)
-    assert _texts(broker) == [
+    (text,) = _texts(broker)
+    assert text == (
         "Bridge phone has a PIN, pattern or password screen lock. "
         "Chat replies that open the app fail until it is fixed."
-    ]
+    )
     fresh = bridges_store.get(bridge.id)
     assert fresh and fresh.health and fresh.health.flags == ["screen"]
     _heartbeat(client, headers, locked=False, lockSecure=False)
